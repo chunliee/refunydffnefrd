@@ -7,6 +7,8 @@ type Row = Record<string, unknown>;
 
 // ==== KONFIGURASI KOLOM (sumber tunggal: CSV + tabel View) ====
 const EXPORT_COLUMNS: { header: string; key: string }[] = [
+  { header: "ID", key: "_id" },
+  { header: "JOB ID", key: "job_id" },
   { header: "TICKET NUMBER", key: "ticket_number" },
   { header: "PAX NAME", key: "pax_name" },
   { header: "PNR", key: "pnr" },
