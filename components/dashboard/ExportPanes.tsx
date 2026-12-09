@@ -16,7 +16,6 @@ const EXPORT_COLUMNS: { header: string; key: string }[] = [
   { header: "COINS BOOKCABIN", key: "coins_bookcabin" },
   { header: "CANCELLATION FEE", key: "cancellation_fee" },
   { header: "CURRENCY REFUND", key: "currency_refund" },
-  { header: "RATE", key: "rate" },
   { header: "TOTAL REFUND", key: "total_refund" },
   { header: "ACCOUNT CODE", key: "account_code" },
   { header: "BANK NAME", key: "bank_name" },
@@ -26,7 +25,6 @@ const EXPORT_COLUMNS: { header: string; key: string }[] = [
   { header: "STATION OPEN DATE", key: "station_open_date" },
   { header: "BENEFICIARY IC NO", key: "beneficiary_ic_no" },
   { header: "Submit VCR", key: "submit_vcr" },
-  { header: "REAL TE", key: "real_te" },
   { header: "ACTION", key: "action" },
   { header: "CF RATE", key: "cf_rate" },
   { header: "PAYMENT DATE", key: "payment_date" }, // paling belakang
@@ -44,6 +42,23 @@ const toCsv = (rows: Row[]): string => {
     .map((r) => EXPORT_COLUMNS.map((c) => csvEscape(r[c.key])).join(","))
     .join("\r\n");
   return `${header}\r\n${body}`;
+};
+
+const downloadCsv = (rows: Row[]) => {
+  if (rows.length === 0) {
+    throw new Error("Tidak ada data untuk di-export.");
+  }
+  const csv = toCsv(rows);
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const blobUrl = window.URL.createObjectURL(blob);
+
+  const a = document.createElement("a");
+  a.href = blobUrl;
+  a.download = `export_refund_${Date.now()}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.URL.revokeObjectURL(blobUrl);
 };
 
 export default function ExportPanel() {
@@ -196,25 +211,20 @@ export default function ExportPanel() {
         setViewQuery(qs);
       }
 
-      if (rows.length === 0) {
-        throw new Error("Tidak ada data untuk di-export.");
-      }
-
-      const csv = toCsv(rows);
-      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-      const blobUrl = window.URL.createObjectURL(blob);
-
-      const a = document.createElement("a");
-      a.href = blobUrl;
-      a.download = `export_refund_${Date.now()}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(blobUrl);
+      downloadCsv(rows);
     } catch (err: any) {
       setError(err?.message ?? "Terjadi kesalahan saat export.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  // EXPORT dari modal (pakai data yang sudah tampil)
+  const handleExportFromModal = () => {
+    try {
+      downloadCsv(viewRows);
+    } catch (err: any) {
+      setViewError(err?.message ?? "Gagal export.");
     }
   };
 
@@ -381,13 +391,23 @@ export default function ExportPanel() {
                   </span>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setViewOpen(false)}
-                className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
-              >
-                Close
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportFromModal}
+                  disabled={viewLoading || viewRows.length === 0}
+                  className="rounded-md bg-orange-500 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-orange-600 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  Export CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewOpen(false)}
+                  className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                >
+                  Close
+                </button>
+              </div>
             </div>
 
             {/* Body modal */}
