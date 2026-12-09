@@ -5,6 +5,47 @@ import { useState } from "react";
 
 type Row = Record<string, unknown>;
 
+// ==== KONFIGURASI KOLOM (sumber tunggal: CSV + tabel View) ====
+const EXPORT_COLUMNS: { header: string; key: string }[] = [
+  { header: "TICKET NUMBER", key: "ticket_number" },
+  { header: "PAX NAME", key: "pax_name" },
+  { header: "PNR", key: "pnr" },
+  { header: "TICKET FARE", key: "ticket_fare" },
+  { header: "USED PORT", key: "used_port" },
+  { header: "ADMIN FEE", key: "admin_fee" },
+  { header: "COINS BOOKCABIN", key: "coins_bookcabin" },
+  { header: "CANCELLATION FEE", key: "cancellation_fee" },
+  { header: "CURRENCY REFUND", key: "currency_refund" },
+  { header: "RATE", key: "rate" },
+  { header: "TOTAL REFUND", key: "total_refund" },
+  { header: "ACCOUNT CODE", key: "account_code" },
+  { header: "BANK NAME", key: "bank_name" },
+  { header: "ACCOUNT NUMBER", key: "account_number" },
+  { header: "ACCOUNT NAME", key: "account_name" },
+  { header: "REMARKS", key: "remarks" },
+  { header: "STATION OPEN DATE", key: "station_open_date" },
+  { header: "BENEFICIARY IC NO", key: "beneficiary_ic_no" },
+  { header: "Submit VCR", key: "submit_vcr" },
+  { header: "REAL TE", key: "real_te" },
+  { header: "ACTION", key: "action" },
+  { header: "CF RATE", key: "cf_rate" },
+  { header: "PAYMENT DATE", key: "payment_date" }, // paling belakang
+];
+
+// ==== CSV helper ====
+const csvEscape = (v: unknown): string => {
+  const s = v === null || v === undefined ? "" : String(v);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+const toCsv = (rows: Row[]): string => {
+  const header = EXPORT_COLUMNS.map((c) => csvEscape(c.header)).join(",");
+  const body = rows
+    .map((r) => EXPORT_COLUMNS.map((c) => csvEscape(r[c.key])).join(","))
+    .join("\r\n");
+  return `${header}\r\n${body}`;
+};
+
 export default function ExportPanel() {
   const [form, setForm] = useState({
     ids: "",
@@ -21,7 +62,7 @@ export default function ExportPanel() {
     pnrs: string[];
   }>({ ids: [], tickets: [], pnrs: [] });
 
-  // State untuk Modal View
+  // State Modal View
   const [viewOpen, setViewOpen] = useState(false);
   const [viewLoading, setViewLoading] = useState(false);
   const [viewError, setViewError] = useState<string | null>(null);
@@ -91,10 +132,30 @@ export default function ExportPanel() {
     return params.toString();
   };
 
-  // VIEW — Tampilkan di Modal
+  // Fetch data dari backend (dipakai View & Export)
+  const fetchRows = async (qs: string): Promise<Row[]> => {
+    const url = `${baseUrl}/refunds/exportmanualfilter?${qs}`;
+    const res = await fetch(url, { method: "GET" });
+
+    const text = await res.text();
+    let json: any = null;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      throw new Error(`Gagal membaca JSON. Status: ${res.status}`);
+    }
+
+    if (!res.ok || json?.success === false) {
+      throw new Error(json?.message ?? `Gagal memuat (${res.status})`);
+    }
+    return Array.isArray(json?.data) ? json.data : [];
+  };
+
+  // VIEW — tampilkan di modal
   const handleView = async () => {
     setError(null);
     setViewError(null);
+
     let qs = "";
     try {
       qs = buildQuery();
@@ -109,23 +170,7 @@ export default function ExportPanel() {
     setViewLoading(true);
 
     try {
-      const url = `${baseUrl}/refunds/exportmanualfilter?${qs}`;
-      const res = await fetch(url, { method: "GET" });
-
-      // Ambil text untuk menghindari error parsing jika response bukan JSON murni
-      const text = await res.text();
-      let json: any = null;
-      try {
-        json = JSON.parse(text);
-      } catch {
-        throw new Error(`Gagal membaca JSON. Status: ${res.status}`);
-      }
-
-      if (!res.ok || json?.success === false) {
-        throw new Error(json?.message ?? `Gagal memuat (${res.status})`);
-      }
-
-      const rows: Row[] = Array.isArray(json?.data) ? json.data : [];
+      const rows = await fetchRows(qs);
       setViewRows(rows);
     } catch (err: any) {
       setViewError(err?.message ?? "Terjadi kesalahan saat memuat data.");
@@ -134,37 +179,34 @@ export default function ExportPanel() {
     }
   };
 
-  // EXPORT — Download CSV
+  // EXPORT — generate CSV di client dari EXPORT_COLUMNS
   const handleExport = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError(null);
 
     try {
-      const qs = buildQuery();
-      const url = `${baseUrl}/refunds/export?${qs}`; // Pastikan endpoint export CSV benar
-      const res = await fetch(url, { method: "GET" });
+      let rows = viewRows;
 
-      if (!res.ok) {
-        let msg = `Gagal export (${res.status})`;
-        try {
-          const json = await res.json();
-          if (json?.message) msg = json.message;
-        } catch {}
-        throw new Error(msg);
+      // Kalau belum pernah View / query berubah, fetch dulu
+      const qs = buildQuery();
+      if (rows.length === 0 || qs !== viewQuery) {
+        rows = await fetchRows(qs);
+        setViewRows(rows);
+        setViewQuery(qs);
       }
 
-      const disposition = res.headers.get("Content-Disposition") ?? "";
-      const match = disposition.match(/filename=([^;]+)/i);
-      const fileName = match
-        ? match[1].replace(/["']/g, "").trim()
-        : `export_refund_${Date.now()}.csv`;
+      if (rows.length === 0) {
+        throw new Error("Tidak ada data untuk di-export.");
+      }
 
-      const blob = await res.blob();
+      const csv = toCsv(rows);
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
       const blobUrl = window.URL.createObjectURL(blob);
+
       const a = document.createElement("a");
       a.href = blobUrl;
-      a.download = fileName;
+      a.download = `export_refund_${Date.now()}.csv`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -180,22 +222,9 @@ export default function ExportPanel() {
     setForm({ ids: "", tickets: "", pnrs: "", from: "", to: "" });
     setPreview({ ids: [], tickets: [], pnrs: [] });
     setError(null);
+    setViewRows([]);
+    setViewQuery("");
   };
-
-  // Ambil nama-nama kolom dari data yang didapat
-  const columns: string[] = (() => {
-    const seen = new Set<string>();
-    const cols: string[] = [];
-    viewRows.forEach((r) => {
-      Object.keys(r).forEach((k) => {
-        if (!seen.has(k)) {
-          seen.add(k);
-          cols.push(k);
-        }
-      });
-    });
-    return cols;
-  })();
 
   return (
     <>
@@ -386,12 +415,12 @@ export default function ExportPanel() {
                 <table className="w-full border-collapse text-left text-[11px]">
                   <thead className="sticky top-0 z-10 bg-slate-100">
                     <tr>
-                      {columns.map((c) => (
+                      {EXPORT_COLUMNS.map((c) => (
                         <th
-                          key={c}
+                          key={c.key}
                           className="whitespace-nowrap border-b border-slate-300 px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-slate-600"
                         >
-                          {c}
+                          {c.header}
                         </th>
                       ))}
                     </tr>
@@ -402,14 +431,14 @@ export default function ExportPanel() {
                         key={i}
                         className={i % 2 ? "bg-white" : "bg-slate-50/50"}
                       >
-                        {columns.map((c) => (
+                        {EXPORT_COLUMNS.map((c) => (
                           <td
-                            key={c}
+                            key={c.key}
                             className="whitespace-nowrap border-b border-slate-100 px-3 py-1.5 font-mono text-slate-700"
                           >
-                            {r[c] === null || r[c] === undefined
+                            {r[c.key] === null || r[c.key] === undefined
                               ? ""
-                              : String(r[c])}
+                              : String(r[c.key])}
                           </td>
                         ))}
                       </tr>
