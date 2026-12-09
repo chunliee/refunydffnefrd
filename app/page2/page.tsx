@@ -18,28 +18,6 @@ interface UploadCardProps {
 
 const UPLOAD_CONFIGS = [
   {
-    title: "Fare Base Database",
-    subtitle: "Fare Base CSV",
-    // description: "Upload data struktur tarif penerbangan ke database",
-    endpoint: "/upload/farebase/csv",
-    colorClass: {
-      badge: "bg-slate-100 text-black border-slate-300",
-      border: "hover:border-black",
-      button: "bg-black hover:bg-black",
-    },
-  },
-  {
-    title: "Fare Taxes Database",
-    subtitle: "Fare Taxes CSV",
-    // description: "Upload komponen pajak & airport tax ke database",
-    endpoint: "/upload/faretaxes/csv",
-    colorClass: {
-      badge: "bg-slate-100 text-black border-slate-300",
-      border: "hover:border-black",
-      button: "bg-black hover:bg-black",
-    },
-  },
-  {
     title: "Flight List Database",
     subtitle: "Flight List CSV",
     // description: "Upload daftar rute & jadwal penerbangan ke database",
