@@ -9,6 +9,8 @@ interface FlStats {
   last_data_date: string;
   total_data: number;
   updated_at: string | null;
+  missing_year?: number | null;
+  missing_dates?: string[];
 }
 
 interface FlStatsResponse {
@@ -36,6 +38,19 @@ function formatDate(iso: string | null | undefined): string {
 function formatNumber(n: number | null | undefined): string {
   if (n === null || n === undefined || Number.isNaN(n)) return "-";
   return n.toLocaleString("id-ID");
+}
+
+function formatDayMonth(iso: string): string {
+  // "2026-02-26" -> "26 Feb"
+  try {
+    const d = new Date(`${iso}T00:00:00`);
+    return d.toLocaleDateString("en-GB", {
+      day: "2-digit",
+      month: "short",
+    });
+  } catch {
+    return iso;
+  }
 }
 
 export default function FlStatsCard() {
@@ -88,6 +103,9 @@ export default function FlStatsCard() {
     );
   }
 
+  const missingDates = stats?.missing_dates ?? [];
+  const hasMissing = missingDates.length > 0;
+
   const items: { label: string; value: React.ReactNode; mono?: boolean }[] = [
     {
       label: "Last Uploaded At",
@@ -123,20 +141,20 @@ export default function FlStatsCard() {
   return (
     <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
       {/* Header */}
-      <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+      <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-indigo-500"></span>
           <span className="text-[11px] font-bold text-slate-900 uppercase tracking-wider">
             Flight List — Upload Stats
           </span>
         </div>
-        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700">
+        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 whitespace-nowrap">
           {formatNumber(stats?.total_data)} ROWS
         </span>
       </div>
 
       {/* Grid stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 divide-y sm:divide-y-0 divide-slate-100">
+      <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 divide-slate-100">
         {items.map(({ label, value, mono }) => (
           <div key={label} className="px-4 py-3">
             <div className="text-[10px] text-slate-500 uppercase tracking-wide mb-1">
@@ -152,6 +170,50 @@ export default function FlStatsCard() {
             </div>
           </div>
         ))}
+      </div>
+
+      {/* Missing dates section */}
+      <div className="px-4 py-3 border-t border-slate-100">
+        <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center gap-2">
+            <span
+              className={`w-2 h-2 rounded-full ${
+                hasMissing ? "bg-amber-500" : "bg-emerald-500"
+              }`}
+            ></span>
+            <span className="text-[10px] text-slate-500 uppercase tracking-wide">
+              Missing Dates
+              {stats?.missing_year ? ` (${stats.missing_year})` : ""}
+            </span>
+          </div>
+          <span
+            className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
+              hasMissing
+                ? "bg-amber-100 text-amber-700"
+                : "bg-emerald-100 text-emerald-700"
+            }`}
+          >
+            {hasMissing ? `${missingDates.length} MISSING` : "COMPLETE"}
+          </span>
+        </div>
+
+        {hasMissing ? (
+          <div className="flex flex-wrap gap-1.5">
+            {missingDates.map((d) => (
+              <span
+                key={d}
+                title={d}
+                className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200"
+              >
+                {formatDayMonth(d)}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <div className="text-[11px] text-slate-400 italic">
+            Tidak ada tanggal yang hilang.
+          </div>
+        )}
       </div>
     </div>
   );

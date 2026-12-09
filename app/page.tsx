@@ -14,20 +14,19 @@ export default function Home() {
         {/* Health Bar — tipis di atas chart */}
         <HealthBarGate />
 
-        {/* Flight List Stats */}
-        <FlStatsCard />
-
-        {/* Baris atas: 2 chart */}
+        {/* Baris atas: FlStatsCard (kiri) + StatPieChart (kanan) */}
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+          <FlStatsCard />
           <StatPieChart />
-          <SlaPieChart />
         </div>
 
         {/* Baris bawah: chart + export */}
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+          <SlaPieChart />
           <TrendRefundValues />
-          <ExportPanel />
         </div>
+
+        <ExportPanel />
       </div>
     </div>
   );
