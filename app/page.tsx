@@ -5,6 +5,7 @@ import SlaPieChart from "@/components/dashboard/Slapiechart";
 import ExportPanel from "@/components/dashboard/ExportPanes";
 import HealthBar from "@/components/dashboard/HealthBar";
 import HealthBarGate from "@/components/dashboard/HealthBarGate";
+import FlStatsCard from "@/components/dashboard/FlStatsCard";
 
 export default function Home() {
   return (
@@ -12,6 +13,9 @@ export default function Home() {
       <div className="space-y-6">
         {/* Health Bar — tipis di atas chart */}
         <HealthBarGate />
+
+        {/* Flight List Stats */}
+        <FlStatsCard />
 
         {/* Baris atas: 2 chart */}
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
