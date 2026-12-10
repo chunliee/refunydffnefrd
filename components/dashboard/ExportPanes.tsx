@@ -29,10 +29,9 @@ const EXPORT_COLUMNS: { header: string; key: string }[] = [
   { header: "Submit VCR", key: "submit_vcr" },
   { header: "ACTION", key: "action" },
   { header: "CF RATE", key: "cf_rate" },
-  { header: "PAYMENT DATE", key: "payment_date" }, // paling belakang
+  { header: "PAYMENT DATE", key: "payment_date" },
 ];
 
-// ==== CSV helper ====
 const csvEscape = (v: unknown): string => {
   const s = v === null || v === undefined ? "" : String(v);
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -66,6 +65,7 @@ const downloadCsv = (rows: Row[]) => {
 export default function ExportPanel() {
   const [form, setForm] = useState({
     ids: "",
+    job_ids: "", // <-- BARU
     tickets: "",
     pnrs: "",
     from: "",
@@ -75,11 +75,11 @@ export default function ExportPanel() {
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<{
     ids: string[];
+    job_ids: string[]; // <-- BARU
     tickets: string[];
     pnrs: string[];
-  }>({ ids: [], tickets: [], pnrs: [] });
+  }>({ ids: [], job_ids: [], tickets: [], pnrs: [] });
 
-  // State Modal View
   const [viewOpen, setViewOpen] = useState(false);
   const [viewLoading, setViewLoading] = useState(false);
   const [viewError, setViewError] = useState<string | null>(null);
@@ -102,6 +102,7 @@ export default function ExportPanel() {
   const update = (k: keyof typeof form, v: string) => {
     setForm((f) => ({ ...f, [k]: v }));
     if (k === "ids") setPreview((p) => ({ ...p, ids: parseLines(v) }));
+    if (k === "job_ids") setPreview((p) => ({ ...p, job_ids: parseLines(v) })); // <-- BARU
     if (k === "tickets") setPreview((p) => ({ ...p, tickets: parseLines(v) }));
     if (k === "pnrs")
       setPreview((p) => ({
@@ -112,22 +113,26 @@ export default function ExportPanel() {
 
   const buildQuery = (): string => {
     const ids = parseLines(form.ids);
+    const jobIds = parseLines(form.job_ids); // <-- BARU
     const tickets = parseLines(form.tickets);
     const pnrs = parseLines(form.pnrs).map((s) => s.toUpperCase());
 
     if (
       ids.length === 0 &&
+      jobIds.length === 0 && // <-- BARU
       tickets.length === 0 &&
       pnrs.length === 0 &&
       !form.from &&
       !form.to
     ) {
       throw new Error(
-        "Isi minimal salah satu filter (_id / Ticket / PNR / Tanggal).",
+        "Isi minimal salah satu filter (_id / Job ID / Ticket / PNR / Tanggal).",
       );
     }
 
-    const invalidIds = ids.filter((id) => !/^[a-fA-F0-9]{24}$/.test(id));
+    const isHex24 = (s: string) => /^[a-fA-F0-9]{24}$/.test(s);
+
+    const invalidIds = ids.filter((id) => !isHex24(id));
     if (invalidIds.length > 0) {
       throw new Error(
         `Format _id tidak valid (harus 24 hex): ${invalidIds
@@ -136,12 +141,28 @@ export default function ExportPanel() {
       );
     }
 
-    if (ids.length > 1000 || tickets.length > 1000 || pnrs.length > 1000) {
+    // <-- BARU: validasi job_id juga harus 24 hex
+    const invalidJobIds = jobIds.filter((id) => !isHex24(id));
+    if (invalidJobIds.length > 0) {
+      throw new Error(
+        `Format job_id tidak valid (harus 24 hex): ${invalidJobIds
+          .slice(0, 3)
+          .join(", ")}${invalidJobIds.length > 3 ? ", ..." : ""}`,
+      );
+    }
+
+    if (
+      ids.length > 1000 ||
+      jobIds.length > 1000 || // <-- BARU
+      tickets.length > 1000 ||
+      pnrs.length > 1000
+    ) {
       throw new Error("Maksimal 1000 item per filter.");
     }
 
     const params = new URLSearchParams();
     if (ids.length) params.append("id", ids.join(","));
+    if (jobIds.length) params.append("job_id", jobIds.join(",")); // <-- BARU
     if (tickets.length) params.append("ticket_no", tickets.join(","));
     if (pnrs.length) params.append("pnr_code", pnrs.join(","));
     if (form.from) params.append("start_date", form.from);
@@ -149,7 +170,6 @@ export default function ExportPanel() {
     return params.toString();
   };
 
-  // Fetch data dari backend (dipakai View & Export)
   const fetchRows = async (qs: string): Promise<Row[]> => {
     const url = `${baseUrl}/refunds/exportmanualfilter?${qs}`;
     const res = await fetch(url, { method: "GET" });
@@ -168,7 +188,6 @@ export default function ExportPanel() {
     return Array.isArray(json?.data) ? json.data : [];
   };
 
-  // VIEW — tampilkan di modal
   const handleView = async () => {
     setError(null);
     setViewError(null);
@@ -196,7 +215,6 @@ export default function ExportPanel() {
     }
   };
 
-  // EXPORT — generate CSV di client dari EXPORT_COLUMNS
   const handleExport = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -204,15 +222,12 @@ export default function ExportPanel() {
 
     try {
       let rows = viewRows;
-
-      // Kalau belum pernah View / query berubah, fetch dulu
       const qs = buildQuery();
       if (rows.length === 0 || qs !== viewQuery) {
         rows = await fetchRows(qs);
         setViewRows(rows);
         setViewQuery(qs);
       }
-
       downloadCsv(rows);
     } catch (err: any) {
       setError(err?.message ?? "Terjadi kesalahan saat export.");
@@ -221,7 +236,6 @@ export default function ExportPanel() {
     }
   };
 
-  // EXPORT dari modal (pakai data yang sudah tampil)
   const handleExportFromModal = () => {
     try {
       downloadCsv(viewRows);
@@ -231,8 +245,15 @@ export default function ExportPanel() {
   };
 
   const reset = () => {
-    setForm({ ids: "", tickets: "", pnrs: "", from: "", to: "" });
-    setPreview({ ids: [], tickets: [], pnrs: [] });
+    setForm({
+      ids: "",
+      job_ids: "", // <-- BARU
+      tickets: "",
+      pnrs: "",
+      from: "",
+      to: "",
+    });
+    setPreview({ ids: [], job_ids: [], tickets: [], pnrs: [] }); // <-- BARU
     setError(null);
     setViewRows([]);
     setViewQuery("");
@@ -244,9 +265,7 @@ export default function ExportPanel() {
         <h3 className="mb-1 text-sm font-semibold text-gray-700">
           Export Data
         </h3>
-        <p className="mb-4 text-xs text-gray-500">
-          {/* Paste banyak data dari Excel (1 nilai per baris). */}
-        </p>
+        <p className="mb-4 text-xs text-gray-500"></p>
 
         <form onSubmit={handleExport} className="space-y-4">
           {/* _ID */}
@@ -265,6 +284,27 @@ export default function ExportPanel() {
               rows={3}
               value={form.ids}
               onChange={(e) => update("ids", e.target.value)}
+              className="w-full rounded-md border border-gray-300 px-3 py-2 font-mono text-xs outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+            />
+          </div>
+
+          {/* JOB ID — BARU */}
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="block text-xs font-medium text-gray-600">
+                Job ID (ObjectID)
+              </label>
+              {preview.job_ids.length > 0 && (
+                <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-semibold text-orange-700">
+                  {preview.job_ids.length} item
+                </span>
+              )}
+            </div>
+            <textarea
+              rows={3}
+              value={form.job_ids}
+              onChange={(e) => update("job_ids", e.target.value)}
+              // placeholder="1 ObjectID per baris (24 hex)"
               className="w-full rounded-md border border-gray-300 px-3 py-2 font-mono text-xs outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
             />
           </div>
@@ -369,7 +409,7 @@ export default function ExportPanel() {
         </form>
       </aside>
 
-      {/* MODAL VIEW */}
+      {/* MODAL VIEW — tidak berubah */}
       {viewOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -379,7 +419,6 @@ export default function ExportPanel() {
             className="flex h-[85vh] w-full max-w-7xl flex-col overflow-hidden rounded-xl bg-white shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Header modal */}
             <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
               <div className="min-w-0">
                 <h3 className="text-sm font-bold text-slate-900">
@@ -412,7 +451,6 @@ export default function ExportPanel() {
               </div>
             </div>
 
-            {/* Body modal */}
             <div className="flex-1 overflow-auto bg-slate-50">
               {viewLoading && (
                 <div className="flex items-center gap-2 p-4 text-xs text-slate-500">
