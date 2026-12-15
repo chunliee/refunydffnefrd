@@ -143,10 +143,10 @@ export default function FlStatsCard() {
               value: formatDate(stats?.last_uploaded_at),
               mono: true,
             },
-            {
-              label: "Last Uploaded By",
-              value: stats?.last_uploaded_by || "-",
-            },
+            // {
+            //   label: "Last Uploaded By",
+            //   value: stats?.last_uploaded_by || "-",
+            // },
             {
               label: "Last File Name",
               value: stats?.last_file_name || "-",
