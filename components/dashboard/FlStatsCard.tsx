@@ -138,11 +138,11 @@ export default function FlStatsCard() {
             value: React.ReactNode;
             mono?: boolean;
           }[] = [
-            {
-              label: "Last Uploaded At",
-              value: formatDate(stats?.last_uploaded_at),
-              mono: true,
-            },
+            // {
+            //   label: "Last Uploaded At",
+            //   value: formatDate(stats?.last_uploaded_at),
+            //   mono: true,
+            // },
             // {
             //   label: "Last Uploaded By",
             //   value: stats?.last_uploaded_by || "-",
