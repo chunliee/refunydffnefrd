@@ -573,7 +573,13 @@ export default function JobListPage() {
                       {job.id}
                     </td>
                     <td className="py-3.5 px-4">
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-indigo-50 text-indigo-700">
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold ${
+                          job.refund_type === "B2C"
+                            ? "bg-yellow-50 text-yellow-700"
+                            : "bg-indigo-50 text-indigo-700"
+                        }`}
+                      >
                         {job.refund_type || "B2B"}
                       </span>
                     </td>
