@@ -11,6 +11,7 @@ interface StatsData {
   updated_at: string | null;
   missing_year?: number | null;
   missing_dates?: string[];
+  available_years?: number[];
 }
 
 interface StatsResponse {
@@ -131,6 +132,7 @@ export default function FlStatsCard() {
           const stats = data[key];
           const missingDates = stats?.missing_dates ?? [];
           const hasMissing = missingDates.length > 0;
+          const availableYears = stats?.available_years ?? [];
 
           // Susun array data dinamis berdasarkan field yang ada
           const items: {
@@ -175,6 +177,24 @@ export default function FlStatsCard() {
             },
           );
 
+          if (availableYears.length > 0) {
+            items.push({
+              label: "Available Years",
+              value: (
+                <div className="flex flex-wrap gap-1">
+                  {availableYears.map((y) => (
+                    <span
+                      key={y}
+                      className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200"
+                    >
+                      {y}
+                    </span>
+                  ))}
+                </div>
+              ),
+            });
+          }
+
           return (
             <div key={key} className="flex flex-col">
               {/* Title + Total Rows */}
@@ -185,9 +205,16 @@ export default function FlStatsCard() {
                     {title}
                   </span>
                 </div>
-                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 whitespace-nowrap">
-                  {formatNumber(stats?.total_data)} ROWS
-                </span>
+                <div className="flex items-center gap-1.5">
+                  {availableYears.length > 0 && (
+                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 whitespace-nowrap">
+                      {availableYears.join(", ")}
+                    </span>
+                  )}
+                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 whitespace-nowrap">
+                    {formatNumber(stats?.total_data)} ROWS
+                  </span>
+                </div>
               </div>
 
               {/* Grid stats */}
