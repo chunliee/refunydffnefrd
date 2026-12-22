@@ -6,6 +6,7 @@ import ExportPanel from "@/components/dashboard/ExportPanes";
 import HealthBar from "@/components/dashboard/HealthBar";
 import HealthBarGate from "@/components/dashboard/HealthBarGate";
 import FlStatsCard from "@/components/dashboard/FlStatsCard";
+import CheckFlightPanel from "@/components/CheckFlightPanel";
 
 export default function Home() {
   return (
@@ -26,7 +27,11 @@ export default function Home() {
           <TrendRefundValues />
         </div>
 
-        <ExportPanel />
+        {/* Export + Check Flight — sebaris di layar besar */}
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+          <ExportPanel />
+          <CheckFlightPanel />
+        </div>
       </div>
     </div>
   );
