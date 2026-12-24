@@ -20,10 +20,6 @@ type PieResponse = {
   days: number;
   data: {
     processing_distribution: PieItem[];
-    default_vs_edited: PieItem[];
-    ticket_vs_emd: PieItem[];
-    refund_by_uploader: PieItem[];
-    paid_vs_not_paid: PieItem[];
     sla_paid: PieItem[];
   };
 };
@@ -32,38 +28,13 @@ const RANGE_OPTIONS = [14, 31, 90, 180, 365];
 
 const PALETTES: Record<string, string[]> = {
   processing_distribution: ["#3b82f6", "#10b981", "#ef4444", "#f59e0b"],
-  default_vs_edited: ["#64748b", "#f97316"],
-  ticket_vs_emd: ["#0ea5e9", "#EBA937"],
-  refund_by_uploader: [
-    "#6366f1",
-    "#ec4899",
-    "#14b8a6",
-    "#f59e0b",
-    "#84cc16",
-    "#8b5cf6",
-    "#06b6d4",
-    "#f43f5e",
-    "#a3e635",
-    "#d946ef",
-  ],
-  paid_vs_not_paid: ["#10b981", "#f59e0b"],
   sla_paid: ["#10b981", "#ef4444"],
 };
 
-type SectionKey =
-  | "processing_distribution"
-  | "default_vs_edited"
-  | "ticket_vs_emd"
-  | "refund_by_uploader"
-  | "paid_vs_not_paid"
-  | "sla_paid";
+type SectionKey = "processing_distribution" | "sla_paid";
 
 const SECTIONS: { key: SectionKey; label: string }[] = [
   { key: "processing_distribution", label: "Processing" },
-  { key: "default_vs_edited", label: "Default vs Edited" },
-  { key: "ticket_vs_emd", label: "Ticket vs EMD" },
-  { key: "refund_by_uploader", label: "Total data by User" },
-  { key: "paid_vs_not_paid", label: "Paid vs Pending" },
   { key: "sla_paid", label: "SLA Paid" },
 ];
 
