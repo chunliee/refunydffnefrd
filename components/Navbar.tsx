@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import Cookies from "js-cookie";
 import { usePathname } from "next/navigation";
@@ -16,7 +15,11 @@ const Navbar = () => {
     if (auth) {
       try {
         const parsed = JSON.parse(auth);
-        setRole(parsed.role ?? "");
+        setRole(
+          String(parsed.role ?? "")
+            .trim()
+            .toUpperCase(),
+        );
       } catch (err) {
         console.error("Gagal parse auth:", err);
       }
@@ -24,19 +27,44 @@ const Navbar = () => {
   }, []);
 
   const handleLogout = () => {
-    Cookies.remove("user_auth", { path: "/" });
+    const opts = { path: "/" };
+    Cookies.remove("user_auth", opts);
+    Cookies.remove("auth_token", opts);
+    Cookies.remove("staff_name", opts);
+
     document.cookie =
       "user_auth=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
+    document.cookie =
+      "auth_token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
+    document.cookie =
+      "staff_name=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
+
     window.location.replace("/login");
   };
 
   const allMenuItems = [
-    { label: "Home", href: "/", roles: ["admin", "staff", "test"] },
-    { label: "Process", href: "/page1", roles: ["admin", "staff", "test"] },
-    { label: "Database", href: "/page2", roles: ["admin", "staff"] }, // ← hidden untuk "test"
+    {
+      label: "Home",
+      href: "/",
+      roles: ["SUPER ADMIN", "ADMIN", "USER", "VIEW", "STAFF", "TEST"],
+    },
+    {
+      label: "Process",
+      href: "/page1",
+      roles: ["SUPER ADMIN", "ADMIN", "USER", "STAFF", "TEST"],
+    },
+    {
+      label: "Database",
+      href: "/page2",
+      roles: ["SUPER ADMIN", "ADMIN", "USER", "STAFF"],
+    },
+    { label: "Users", href: "/users", roles: ["SUPER ADMIN"] },
   ];
 
-  const menuItems = allMenuItems.filter((item) => item.roles.includes(role));
+  const isSuperAdmin = role === "SUPER ADMIN";
+  const menuItems = allMenuItems.filter(
+    (item) => isSuperAdmin || item.roles.includes(role),
+  );
 
   return (
     <nav className="bg-linear-to-r from-blue-950 via-orange-100 to-blue-950 text-white shadow-md">

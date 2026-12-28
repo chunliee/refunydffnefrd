@@ -2,136 +2,90 @@
 
 import React, { useState } from "react";
 import Cookies from "js-cookie";
-import Image from "next/image";
 
-const admin = [
-  {
-    id: "260284",
-    username: "260284",
-    password: "goyim",
-    name: "Admin",
-    agent: "dev",
-    role: "admin",
-  },
-  {
-    id: "sagoyim",
-    username: "sagoyim",
-    password: "123",
-    name: "Admin",
-    agent: "dev",
-    role: "admin",
-  },
-];
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8084";
 
-const VALID_USERS = [
-  {
-    id: "sagoyim",
-    username: "sagoyim",
-    password: "123",
-    name: "Admin",
-    agent: "dev",
-    role: "admin",
-  },
-  {
-    id: "test",
-    username: "test",
-    password: "test",
-    name: "test",
-    agent: "test",
-    role: "test",
-  },
-  {
-    id: "150271",
-    username: "150271",
-    password: "789ew",
-    name: "TAUFIK",
-    agent: "JKTBA0",
-    role: "staff",
-  },
-  {
-    id: "56138769",
-    username: "56138769",
-    password: "234kj",
-    name: "Alif",
-    agent: "JKTBAW",
-    role: "staff",
-  },
-  {
-    id: "56128107",
-    username: "56128107",
-    password: "341cx",
-    name: "MIA",
-    agent: "JKTBML",
-    role: "staff",
-  },
-  {
-    id: "153938",
-    username: "153938",
-    password: "987xe",
-    name: "FITRI",
-    agent: "JKTBFU",
-    role: "staff",
-  },
-  {
-    id: "133604",
-    username: "133604",
-    password: "192ko",
-    name: "MAGDALENA LAWA",
-    agent: "JKTBMN",
-    role: "staff",
-  },
-  {
-    id: "56117260",
-    username: "56117260",
-    password: "354me",
-    name: "AGNI",
-    agent: "JKTBAJ",
-    role: "staff",
-  },
-  {
-    id: "56116646",
-    username: "56116646",
-    password: "432ce",
-    name: "SURIYADIH",
-    agent: "JKTBSU",
-    role: "staff",
-  },
-];
+interface LoginUserData {
+  id: string;
+  name: string;
+  agent_name?: string;
+  role: string;
+  is_active?: boolean;
+}
+
+interface LoginResponse {
+  success?: boolean;
+  message?: string;
+  token?: string;
+  user?: LoginUserData;
+}
+
 export default function Login() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  const handleLogin = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError("");
+    setLoading(true);
 
-    const currentUsername = username.trim();
+    const currentID = username.trim();
     const currentPassword = password;
 
-    const user = VALID_USERS.find(
-      (u) => u.username === currentUsername && u.password === currentPassword,
-    );
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        credentials: "include",
+        body: JSON.stringify({
+          id: currentID,
+          password: currentPassword,
+        }),
+      });
 
-    if (user) {
+      const data: LoginResponse = await res.json().catch(() => ({}));
+
+      if (!res.ok || !data.token || !data.user) {
+        setError(data.message || "ID atau password salah.");
+        setLoading(false);
+        return;
+      }
+
+      const cookieOptions: Cookies.CookieAttributes = {
+        expires: 1,
+        path: "/",
+        sameSite: "lax",
+      };
+
       const sessionData = {
-        id: String(user.id),
-        username: user.username,
-        name: user.name,
-        role: user.role,
-        agent: user.agent,
+        id: String(data.user.id),
+        username: String(data.user.id),
+        name: data.user.name || "",
+        agent_name: data.user.agent_name || "",
+        role: data.user.role || "",
+        is_active: data.user.is_active ?? true,
       };
 
       Cookies.remove("user_auth", { path: "/" });
+      Cookies.remove("auth_token", { path: "/" });
+      Cookies.remove("staff_name", { path: "/" });
 
-      Cookies.set("user_auth", JSON.stringify(sessionData), {
-        expires: 1,
-        path: "/",
-      });
+      Cookies.set("auth_token", data.token, cookieOptions);
+      Cookies.set("user_auth", JSON.stringify(sessionData), cookieOptions);
+
+      // Kompatibel dengan UploadRefundCSV yang membaca cookie staff_name
+      if (sessionData.name) {
+        Cookies.set("staff_name", sessionData.name, cookieOptions);
+      }
 
       window.location.replace("/");
-    } else {
-      setError("wrong credentials");
+    } catch {
+      setError("Gagal terhubung ke server login.");
+      setLoading(false);
     }
   };
 
@@ -163,17 +117,11 @@ export default function Login() {
           <h1 className="text-orange-200 text-3xl font-black uppercase tracking-wide">
             Refund Value Validator
           </h1>
-          {/* <p className="text-white/80 text-xs font-medium mt-1">
-            Silakan login untuk melanjutkan
-          </p> */}
         </div>
         <div className="bg-white border-4 border-orange-200 rounded-xl p-8 shadow-lg">
           <form onSubmit={handleLogin} className="space-y-5">
-            {/* Username */}
+            {/* User ID */}
             <div>
-              {/* <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500">
-                Username
-              </label> */}
               <input
                 name="username"
                 type="text"
@@ -181,21 +129,19 @@ export default function Login() {
                 value={username}
                 onChange={(e) => {
                   setUsername(e.target.value);
+                  setError("");
                 }}
                 className={`mt-2 block w-full rounded-xl px-4 py-3 font-bold text-sm text-slate-800 outline-none border-2 transition-all ${
                   error
                     ? "border-red-500 bg-red-50 animate-[borderPulse_1s_ease-in-out_infinite]"
                     : "border-slate-200 bg-slate-50 focus:bg-white"
                 }`}
-                placeholder="Username"
+                placeholder="User ID"
               />
             </div>
 
             {/* Password */}
             <div>
-              {/* <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500">
-                Password
-              </label> */}
               <input
                 name="password"
                 type="password"
@@ -214,12 +160,19 @@ export default function Login() {
               />
             </div>
 
+            {error && (
+              <p className="text-xs font-bold text-red-600 text-center">
+                {error}
+              </p>
+            )}
+
             {/* Button */}
             <button
               type="submit"
-              className="w-full rounded-xl bg-orange-200 py-3.5 text-sm font-black uppercase tracking-wide text-white  transition-all hover:bg-red-600 hover:border-red-600 hover:text-white  hover:active:scale-[0.98] cursor-pointer"
+              disabled={loading}
+              className="w-full rounded-xl bg-orange-200 py-3.5 text-sm font-black uppercase tracking-wide text-white transition-all hover:bg-red-600 hover:border-red-600 hover:text-white hover:active:scale-[0.98] disabled:opacity-60 cursor-pointer"
             >
-              Login
+              {loading ? "Logging in..." : "Login"}
             </button>
           </form>
 
