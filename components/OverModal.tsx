@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
+import Cookies from "js-cookie";
 
 interface OverModalProps {
   isOpen: boolean;
@@ -53,35 +54,43 @@ export default function OverModal({
     window.URL.revokeObjectURL(url);
   };
 
+  const getAuthToken = (): string | null => {
+    if (typeof window === "undefined") return null;
+    return Cookies.get("auth_token") || null;
+  };
+
+  const authFetch = (url: string, options: RequestInit = {}) => {
+    const token = getAuthToken();
+    const headers = new Headers(options.headers || {});
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    return fetch(url, { ...options, headers, credentials: "include" });
+  };
+
   // === DOWNLOAD HANDLER (generic) ===
   const handleDownload = async (
     endpoint: string,
     fallbackName: string,
     label: string,
   ) => {
-    setNotice(null); // reset notif tiap kali klik
+    setNotice(null);
     try {
-      const res = await fetch(`${baseUrl}/jobs/${jobId}/${endpoint}`);
+      const res = await authFetch(`${baseUrl}/jobs/${jobId}/${endpoint}`);
 
-      if (!res.ok) {
-        let msg = `There is no ${label} in this job.`;
-        try {
-          const data = await res.json();
-          if (data?.message) msg = data.message;
-        } catch {
-          /* bukan JSON, pakai default */
-        }
-        setNotice({ type: "error", message: msg });
+      if (res.status === 401) {
+        setNotice({
+          type: "error",
+          message: "Sesi habis, silakan login ulang.",
+        });
         return;
       }
 
-      // Guard: kalau server malah balikin JSON
       const contentType = res.headers.get("Content-Type") || "";
-      if (contentType.includes("application/json")) {
-        const data = await res.json();
+      if (!res.ok || contentType.includes("application/json")) {
+        const data = await res.json().catch(() => ({}));
         setNotice({
           type: "error",
-          message: data?.message || `There is no ${label} in this job.`,
+          message:
+            data.message || data.error || `There is no ${label} in this job.`,
         });
         return;
       }
@@ -157,16 +166,19 @@ export default function OverModal({
       const formData = new FormData();
       formData.append("file", selectedFiles[0]);
 
-      const res = await fetch(`${baseUrl}/jobs/${jobId}/override`, {
+      const res = await authFetch(`${baseUrl}/jobs/${jobId}/override`, {
         method: "POST",
         body: formData,
       });
 
       if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
+        const data = await res.json().catch(() => ({}));
         setNotice({
           type: "error",
-          message: errorData.error || "Failed to upload override file.",
+          message:
+            res.status === 401
+              ? "Sesi habis, silakan login ulang."
+              : data.error || data.message || "Failed to upload override file.",
         });
         return;
       }

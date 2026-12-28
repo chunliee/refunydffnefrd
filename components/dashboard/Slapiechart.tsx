@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Cookies from "js-cookie";
 import {
   BarChart,
   Bar,
@@ -18,6 +19,23 @@ const BASE_URL =
   typeof window !== "undefined"
     ? `http://${window.location.hostname}:8084/chart/bar`
     : "";
+
+// ==== AUTH HELPERS ====
+const getAuthToken = (): string | null => {
+  if (typeof window === "undefined") return null;
+  return Cookies.get("auth_token") || null;
+};
+
+const authFetch = (url: string, options: RequestInit = {}) => {
+  const token = getAuthToken();
+  const headers = new Headers(options.headers || {});
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  return fetch(url, {
+    credentials: "include",
+    ...options,
+    headers,
+  });
+};
 
 type MonthlyPoint = {
   month: string;
@@ -67,7 +85,7 @@ const SECTIONS: { key: SectionKey; label: string }[] = [
   { key: "by_agent", label: "By Agent" },
 ];
 
-/* ===== Multi-Select Dropdown (sama seperti sebelumnya) ===== */
+/* ===== Multi-Select Dropdown ===== */
 function AgentMultiSelect({
   selected,
   onChange,
@@ -194,11 +212,20 @@ export default function SlaBarChart() {
       try {
         const params = new URLSearchParams({ months: String(months) });
         if (agents.length > 0) params.set("agent", agents.join(","));
-        const res = await fetch(`${BASE_URL}?${params.toString()}`, {
+
+        const res = await authFetch(`${BASE_URL}?${params.toString()}`, {
           signal: controller.signal,
         });
+
+        if (res.status === 401) {
+          throw new Error("Unauthorized — silakan login ulang.");
+        }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
         const json: BarResponse = await res.json();
+        if (json.success === false) {
+          throw new Error("Gagal memuat data");
+        }
         setData(json.data);
       } catch (err: unknown) {
         if (err instanceof Error && err.name === "AbortError") return;
@@ -214,8 +241,6 @@ export default function SlaBarChart() {
 
   /* ---------------------------------------------------
    * Bangun chartData + series.
-   * Setiap series punya: key, fill, dan accessor untuk
-   * count vs percent.
    * ------------------------------------------------- */
   const { chartData, series, isPercent } = useMemo(() => {
     const empty = {
@@ -245,10 +270,8 @@ export default function SlaBarChart() {
       const chartData = (data.overall_monthly ?? []).map((d) => ({
         month: d.month,
         month_label: d.month_label,
-        // count
         "Ontime (count)": d.ontime,
         "Overdue (count)": d.overdue,
-        // percent (pakai total_paid dari backend, fallback ontime+overdue)
         "Ontime (%)": pct(d.ontime, d.total_paid || d.ontime + d.overdue),
         "Overdue (%)": pct(d.overdue, d.total_paid || d.ontime + d.overdue),
       }));
@@ -304,7 +327,6 @@ export default function SlaBarChart() {
     return { chartData, series, isPercent: viewMode === "percent" };
   }, [data, activeSection, viewMode]);
 
-  // Resolve actual dataKey berdasarkan viewMode
   const resolveKey = (baseKey: string) =>
     `${baseKey} (${isPercent ? "%" : "count"})`;
 
@@ -404,8 +426,8 @@ export default function SlaBarChart() {
               <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" />
               <XAxis
                 dataKey="month_label"
-                tick={{ fontSize: 11, fill: "##BF40BF" }}
-                axisLine={{ stroke: "## BF40BF" }}
+                tick={{ fontSize: 11, fill: "#BF40BF" }}
+                axisLine={{ stroke: "#BF40BF" }}
                 tickLine={false}
               />
               <YAxis

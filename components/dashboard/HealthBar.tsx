@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Cookies from "js-cookie";
 
 interface HealthItem {
   _id: string;
@@ -17,6 +18,23 @@ interface HealthResponse {
   success: boolean;
   total: number;
 }
+
+// ==== AUTH HELPERS ====
+const getAuthToken = (): string | null => {
+  if (typeof window === "undefined") return null;
+  return Cookies.get("auth_token") || null;
+};
+
+const authFetch = (url: string, options: RequestInit = {}) => {
+  const token = getAuthToken();
+  const headers = new Headers(options.headers || {});
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  return fetch(url, {
+    credentials: "include",
+    ...options,
+    headers,
+  });
+};
 
 // Urutan & label yang ditampilkan
 const TARGETS: { key: "ticket" | "farebase"; name: string; label: string }[] = [
@@ -47,27 +65,61 @@ export default function HealthBar() {
   const [ticketData, setTicketData] = useState<HealthItem[]>([]);
   const [farebaseData, setFarebaseData] = useState<HealthItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
 
   const baseUrl =
     typeof window !== "undefined"
       ? `http://${window.location.hostname}:8084`
       : "";
 
+  const fetchOne = async (url: string): Promise<HealthItem[]> => {
+    const res = await authFetch(url);
+
+    if (res.status === 401) {
+      throw new Error("Unauthorized — silakan login ulang.");
+    }
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+
+    const json: HealthResponse = await res.json();
+    if (json.success === false) {
+      throw new Error("Health endpoint mengembalikan success=false");
+    }
+    return Array.isArray(json.data) ? json.data : [];
+  };
+
   const fetchHealth = async () => {
     try {
-      const [ticketRes, farebaseRes] = await Promise.all([
-        fetch(`${baseUrl}/api/health/ticket`),
-        fetch(`${baseUrl}/api/health/farebase`),
+      // allSettled: kalau salah satu gagal, yang lain tetap dipakai
+      const [ticketResult, farebaseResult] = await Promise.allSettled([
+        fetchOne(`${baseUrl}/api/health/ticket`),
+        fetchOne(`${baseUrl}/api/health/farebase`),
       ]);
-      const ticketJson: HealthResponse = await ticketRes.json();
-      const farebaseJson: HealthResponse = await farebaseRes.json();
-      setTicketData(Array.isArray(ticketJson.data) ? ticketJson.data : []);
-      setFarebaseData(
-        Array.isArray(farebaseJson.data) ? farebaseJson.data : [],
-      );
-      setLoading(false);
-    } catch (err) {
+
+      const errors: string[] = [];
+
+      if (ticketResult.status === "fulfilled") {
+        setTicketData(ticketResult.value);
+      } else {
+        errors.push(
+          `Ticket: ${ticketResult.reason?.message ?? "Gagal memuat"}`,
+        );
+      }
+
+      if (farebaseResult.status === "fulfilled") {
+        setFarebaseData(farebaseResult.value);
+      } else {
+        errors.push(
+          `Farebase: ${farebaseResult.reason?.message ?? "Gagal memuat"}`,
+        );
+      }
+
+      setError(errors.length > 0 ? errors.join(" | ") : null);
+    } catch (err: any) {
       console.error("HealthBar fetch error:", err);
+      setError(err?.message ?? "Gagal memuat health status");
+    } finally {
       setLoading(false);
     }
   };
@@ -101,6 +153,11 @@ export default function HealthBar() {
 
   return (
     <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      {error && (
+        <div className="border-b border-red-200 bg-red-50 px-4 py-2 text-[11px] text-red-700 font-semibold">
+          {error}
+        </div>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-100">
         {rows.map(({ label, item }) => {
           const isOk = item?.status?.toUpperCase() === "OK";

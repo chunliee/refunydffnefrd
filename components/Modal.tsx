@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Cookies from "js-cookie";
 
 interface ExportModalProps {
   isOpen: boolean;
@@ -8,6 +9,13 @@ interface ExportModalProps {
   jobId: string;
   baseUrl: string;
 }
+
+const EXPORT_OPTIONS = [
+  { type: "download", label: "Download CSV" },
+  { type: "manual1", label: "Download Manual Upload" },
+  { type: "manual2", label: "Download Manual Flag" },
+  { type: "manual3", label: "Download Manual Reject" },
+];
 
 export default function ExportModal({
   isOpen,
@@ -17,23 +25,36 @@ export default function ExportModal({
 }: ExportModalProps) {
   if (!isOpen) return null;
 
-  const handleDownload = () => {
-    window.open(`${baseUrl}/jobs/${jobId}/download`, "_blank");
-    onClose();
-  };
+  const downloadFile = async (type: string) => {
+    try {
+      const token = Cookies.get("auth_token");
+      const res = await fetch(`${baseUrl}/jobs/${jobId}/${type}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: "include",
+      });
 
-  const handleExportManual1 = () => {
-    window.open(`${baseUrl}/jobs/${jobId}/manual1`, "_blank");
-    onClose();
-  };
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.message || `Gagal download (${res.status})`);
+      }
 
-  const handleExportManual2 = () => {
-    window.open(`${baseUrl}/jobs/${jobId}/manual2`, "_blank");
-    onClose();
-  };
-  const handleExportManual3 = () => {
-    window.open(`${baseUrl}/jobs/${jobId}/manual3`, "_blank");
-    onClose();
+      const disposition = res.headers.get("Content-Disposition") || "";
+      const filename =
+        disposition.match(/filename="?([^";]+)"?/)?.[1] ||
+        `${type}_${jobId}.csv`;
+
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      onClose();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Gagal download.");
+    }
   };
 
   return (
@@ -79,32 +100,17 @@ export default function ExportModal({
           </div>
         </div>
 
-        {/* Action Buttons — Stack */}
+        {/* Action Buttons */}
         <div className="px-6 pb-6 space-y-2">
-          <button
-            onClick={handleDownload}
-            className="w-full px-4 py-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-200  hover:bg-indigo-700 hover:text-white  rounded-xl shadow-sm transition cursor-pointer"
-          >
-            Download CSV
-          </button>
-          <button
-            onClick={handleExportManual1}
-            className="w-full px-4 py-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-200  hover:bg-indigo-700 hover:text-white  rounded-xl shadow-sm transition cursor-pointer"
-          >
-            Download Manual Upload
-          </button>
-          <button
-            onClick={handleExportManual2}
-            className="w-full px-4 py-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-200  hover:bg-indigo-700 hover:text-white  rounded-xl shadow-sm transition cursor-pointer"
-          >
-            Download Manual Flag
-          </button>
-          <button
-            onClick={handleExportManual3}
-            className="w-full px-4 py-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-200  hover:bg-indigo-700 hover:text-white  rounded-xl shadow-sm transition cursor-pointer"
-          >
-            Download Manual Reject
-          </button>
+          {EXPORT_OPTIONS.map((option) => (
+            <button
+              key={option.type}
+              onClick={() => downloadFile(option.type)}
+              className="w-full px-4 py-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-indigo-700 hover:text-white rounded-xl shadow-sm transition cursor-pointer"
+            >
+              {option.label}
+            </button>
+          ))}
         </div>
 
         {/* Footer */}

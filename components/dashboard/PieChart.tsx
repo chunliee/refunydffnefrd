@@ -2,12 +2,30 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Cookies from "js-cookie";
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from "recharts";
 
 const BASE_URL =
   typeof window !== "undefined"
     ? `http://${window.location.hostname}:8084/chart/pie`
     : "";
+
+// ==== AUTH HELPERS ====
+const getAuthToken = (): string | null => {
+  if (typeof window === "undefined") return null;
+  return Cookies.get("auth_token") || null;
+};
+
+const authFetch = (url: string, options: RequestInit = {}) => {
+  const token = getAuthToken();
+  const headers = new Headers(options.headers || {});
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  return fetch(url, {
+    credentials: "include",
+    ...options,
+    headers,
+  });
+};
 
 type PieItem = {
   label: string;
@@ -97,11 +115,19 @@ export default function StatPieChart() {
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch(`${BASE_URL}?days=${days}`, {
+        const res = await authFetch(`${BASE_URL}?days=${days}`, {
           signal: controller.signal,
         });
+
+        if (res.status === 401) {
+          throw new Error("Unauthorized — silakan login ulang.");
+        }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
         const json: PieResponse = await res.json();
+        if (json.success === false) {
+          throw new Error("Gagal memuat data");
+        }
         setData(json.data);
       } catch (err: unknown) {
         if (err instanceof Error && err.name === "AbortError") return;

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Cookies from "js-cookie";
 
 export interface StatsData {
   last_uploaded_at: string | null;
@@ -21,6 +22,23 @@ interface UnifiedStatsCardProps {
   title: string; // e.g. "Flight List", "Waiver Fee", "Corporate ID"
   endpoint: string; // e.g. "/chart/fl", "/chart/wf", "/chart/tc"
 }
+
+// ==== AUTH HELPERS ====
+const getAuthToken = (): string | null => {
+  if (typeof window === "undefined") return null;
+  return Cookies.get("auth_token") || null;
+};
+
+const authFetch = (url: string, options: RequestInit = {}) => {
+  const token = getAuthToken();
+  const headers = new Headers(options.headers || {});
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  return fetch(url, {
+    credentials: "include",
+    ...options,
+    headers,
+  });
+};
 
 function formatDate(iso: string | null | undefined): string {
   if (!iso) return "-";
@@ -72,14 +90,19 @@ export default function UnifiedStatsCard({
 
   const fetchStats = async () => {
     try {
-      const res = await fetch(`${baseUrl}${endpoint}`);
+      const res = await authFetch(`${baseUrl}${endpoint}`);
+
+      if (res.status === 401) {
+        throw new Error("Unauthorized — silakan login ulang.");
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
       const json: StatsResponse = await res.json();
       setStats(json.stats ?? null);
       setError(null);
-    } catch (err) {
+    } catch (err: any) {
       console.error(`UnifiedStatsCard fetch error (${endpoint}):`, err);
-      setError(`Gagal memuat stats ${title}`);
+      setError(err?.message ?? `Gagal memuat stats ${title}`);
     } finally {
       setLoading(false);
     }

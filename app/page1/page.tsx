@@ -76,14 +76,24 @@ export default function JobListPage() {
   };
   const fileInputRef = useRef<HTMLInputElement>(null);
   const detailFileInputRef = useRef<HTMLInputElement>(null);
+  // Ambil token dari cookie (misal: "token" atau "access_token")
+  const getAuthToken = (): string | null => {
+    // Cek beberapa kemungkinan nama cookie
+    return (
+      Cookies.get("token") ||
+      Cookies.get("access_token") ||
+      Cookies.get("auth_token") ||
+      null
+    );
+  };
 
   const baseUrl =
     typeof window !== "undefined"
       ? `http://${window.location.hostname}:8084`
       : "";
   const [userRole, setUserRole] = useState<string>("");
-  const [userName, setUserName] = useState<string>("");
-  const [staffName, setStaffName] = useState<string>("");
+  const [agentName, setAgentName] = useState<string>("");
+  const [userId, setUserId] = useState<string>("");
 
   useEffect(() => {
     const auth = Cookies.get("user_auth");
@@ -91,23 +101,23 @@ export default function JobListPage() {
       try {
         const parsed = JSON.parse(auth);
         setUserRole(parsed.role);
-        setUserName(parsed.agent);
-        setStaffName(parsed.name);
+        setAgentName(parsed.agent_name || "");
+        setUserId(String(parsed.id || ""));
       } catch (err) {
         console.error("Gagal parse auth:", err);
       }
     }
   }, []);
 
-  const isAdmin = userRole === "admin";
+  const isAdmin = userRole === "ADMIN" || userRole === "SUPER ADMIN";
 
   /**
    * Admin: bisa akses semua job.
-   * Staff: hanya job miliknya sendiri (uploaded_by === agent).
+   * Staff: hanya job miliknya sendiri (uploaded_by === agent_name).
    */
   const canManageJob = (job: JobItem): boolean => {
     if (isAdmin) return true;
-    return job.uploaded_by === userName;
+    return job.uploaded_by === agentName;
   };
 
   // Fetch data jobs dengan semua query parameters filter
@@ -123,9 +133,16 @@ export default function JobListPage() {
     if (fileName) params.append("file_name", fileName);
 
     const url = `${baseUrl}/jobs?${params.toString()}`;
+    const token = getAuthToken();
 
-    fetch(url)
+    fetch(url, {
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    })
       .then((res) => {
+        if (res.status === 401)
+          throw new Error("Unauthorized — silakan login ulang");
         if (!res.ok) throw new Error("Gagal mengambil data dari server");
         return res.json();
       })
@@ -172,16 +189,19 @@ export default function JobListPage() {
   // Download & Upload helpers
   const downloadVcrhPrint = async (jobId: string | number) => {
     try {
+      const token = getAuthToken();
       const response = await fetch(`${baseUrl}/jobs/${jobId}/vcrhprint`, {
         method: "GET",
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
       });
       if (!response.ok) throw new Error("Gagal mengunduh file VCRH Print");
-      let fileName = `VCRH_Print_Job_${jobId}.mac`;
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = fileName;
+      a.download = `VCRH_Print_Job_${jobId}.mac`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -193,16 +213,18 @@ export default function JobListPage() {
 
   const downloadPnrPrint = async (jobId: string | number) => {
     try {
-      const response = await fetch(`${baseUrl}/jobs/${jobId}/pnrprint`, {
+      const response = await authFetch(`${baseUrl}/jobs/${jobId}/pnrprint`, {
         method: "GET",
       });
+      if (response.status === 401)
+        throw new Error("Unauthorized — silakan login ulang");
       if (!response.ok) throw new Error("Gagal mengunduh file PNR Print");
-      let fileName = `PNR_Print_Job_${jobId}.mac`;
+
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = fileName;
+      a.download = `PNR_Print_Job_${jobId}.mac`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -216,11 +238,16 @@ export default function JobListPage() {
     try {
       const formData = new FormData();
       formData.append("file", file);
-      const response = await fetch(`${baseUrl}/jobs/${jobId}/vcrhupload`, {
+
+      const response = await authFetch(`${baseUrl}/jobs/${jobId}/vcrhupload`, {
         method: "POST",
         body: formData,
+        // ⚠️ JANGAN set Content-Type — browser auto set multipart/form-data + boundary
       });
+      if (response.status === 401)
+        throw new Error("Unauthorized — silakan login ulang");
       if (!response.ok) throw new Error("Gagal mengunggah file VCR");
+
       alert("VCR Uploaded!");
       fetchJobs();
     } catch (error: any) {
@@ -232,11 +259,15 @@ export default function JobListPage() {
     try {
       const formData = new FormData();
       formData.append("file", file);
-      const response = await fetch(`${baseUrl}/jobs/${jobId}/cfupload`, {
+
+      const response = await authFetch(`${baseUrl}/jobs/${jobId}/cfupload`, {
         method: "POST",
         body: formData,
       });
+      if (response.status === 401)
+        throw new Error("Unauthorized — silakan login ulang");
       if (!response.ok) throw new Error("Gagal mengunggah file PNR");
+
       alert("PNR Uploaded!");
       fetchJobs();
     } catch (error: any) {
@@ -247,11 +278,18 @@ export default function JobListPage() {
     try {
       const formData = new FormData();
       formData.append("file", file);
-      const response = await fetch(`${baseUrl}/jobs/${jobId}/manualupload`, {
-        method: "POST",
-        body: formData,
-      });
+
+      const response = await authFetch(
+        `${baseUrl}/jobs/${jobId}/manualupload`,
+        {
+          method: "POST",
+          body: formData,
+        },
+      );
+      if (response.status === 401)
+        throw new Error("Unauthorized — silakan login ulang");
       if (!response.ok) throw new Error("Gagal mengunggah file Manual");
+
       alert("Manual Uploaded!");
       fetchJobs();
     } catch (error: any) {
@@ -269,13 +307,14 @@ export default function JobListPage() {
 
     setDeleting(true);
     try {
-      const response = await fetch(
-        `${baseUrl}/jobs/${deleteTarget.id}/deletejob`, // ← diubah dari /delete ke /deletejob
+      const response = await authFetch(
+        `${baseUrl}/jobs/${deleteTarget.id}/deletejob`,
         {
-          method: "DELETE", // ← diubah dari GET ke DELETE
+          method: "DELETE",
         },
       );
-
+      if (response.status === 401)
+        throw new Error("Unauthorized — silakan login ulang");
       if (!response.ok) throw new Error("Gagal menghapus job");
 
       setJobs((prev) => prev.filter((j) => j.id !== deleteTarget.id));
@@ -297,7 +336,16 @@ export default function JobListPage() {
       ]);
     }
   };
-
+  const authFetch = (url: string, options: RequestInit = {}) => {
+    const token =
+      Cookies.get("token") ||
+      Cookies.get("access_token") ||
+      Cookies.get("auth_token") ||
+      (typeof window !== "undefined" ? localStorage.getItem("token") : null);
+    const headers = new Headers(options.headers || {});
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    return fetch(url, { ...options, headers });
+  };
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
       setSelectedFiles((prev) => [...prev, ...Array.from(e.target.files)]);
@@ -314,18 +362,21 @@ export default function JobListPage() {
 
     const formData = new FormData();
 
-    // 1. Ubah "file" menjadi "files" agar mendukung multi-file upload
+    // 1. Multi-file upload pakai key "files"
     selectedFiles.forEach((file) => formData.append("files", file));
 
-    // 2. Tambahkan nama user dari state userName (diambil dari cookies)
-    formData.append("uploaded_by", userName || "Admin/System");
-    formData.append("staff_name", staffName || "Admin/System");
+    // 2. uploaded_by pakai agent_name, staff_name pakai id
+    formData.append("uploaded_by", agentName || "Admin/System");
+    formData.append("staff_name", userId || "Admin/System");
 
-    fetch(`${baseUrl}/upload/refund/csv`, {
+    authFetch(`${baseUrl}/upload/refund/csv`, {
       method: "POST",
       body: formData,
+      // ⚠️ JANGAN set Content-Type manual
     })
       .then((res) => {
+        if (res.status === 401)
+          throw new Error("Unauthorized — silakan login ulang");
         if (!res.ok) throw new Error("Gagal mengunggah file");
         return res.json();
       })
@@ -431,23 +482,6 @@ export default function JobListPage() {
       {/* FILTER BARIS ATAS (MEMUAT SEMUA PARAMETER BACKEND) */}
       <div className="mb-6 bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
-          {/* 1. Global Search */}
-          {/* <div>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-              Global Search
-            </label>
-            <input
-              type="text"
-              placeholder="Cari kata kunci..."
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div> */}
-
           {/* 2. Job ID */}
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">
@@ -622,12 +656,6 @@ export default function JobListPage() {
                             {job.processed_cnt ?? 0}
                           </strong>
                         </span>
-                        {/* <span>
-                          Processed:{" "}
-                          <strong className="text-emerald-600">
-                            {job.processed_cnt ?? 0}
-                          </strong>
-                        </span> */}
                         <span>
                           Auto:{" "}
                           <strong className="text-green-600">

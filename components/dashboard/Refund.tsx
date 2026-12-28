@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Cookies from "js-cookie";
 import {
   LineChart,
   Line,
@@ -17,6 +18,23 @@ const BASE_URL =
   typeof window !== "undefined"
     ? `http://${window.location.hostname}:8084/chart/nominal`
     : "";
+
+// ==== AUTH HELPERS ====
+const getAuthToken = (): string | null => {
+  if (typeof window === "undefined") return null;
+  return Cookies.get("auth_token") || null;
+};
+
+const authFetch = (url: string, options: RequestInit = {}) => {
+  const token = getAuthToken();
+  const headers = new Headers(options.headers || {});
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  return fetch(url, {
+    credentials: "include",
+    ...options,
+    headers,
+  });
+};
 
 type ChartDataPoint = {
   date: string;
@@ -79,11 +97,19 @@ export default function TrendRefundValues() {
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch(`${BASE_URL}?days=${days}`, {
+        const res = await authFetch(`${BASE_URL}?days=${days}`, {
           signal: controller.signal,
         });
+
+        if (res.status === 401) {
+          throw new Error("Unauthorized — silakan login ulang.");
+        }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
         const json: ApiResponse = await res.json();
+        if (json.success === false) {
+          throw new Error(json.message ?? "Gagal memuat data");
+        }
         setData(json.data ?? []);
       } catch (err: unknown) {
         if (err instanceof Error && err.name === "AbortError") return;

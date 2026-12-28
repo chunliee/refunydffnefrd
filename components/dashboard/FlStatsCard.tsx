@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Cookies from "js-cookie";
 
 interface StatsData {
   last_uploaded_at: string | null;
@@ -17,6 +18,23 @@ interface StatsData {
 interface StatsResponse {
   stats: StatsData;
 }
+
+// ==== AUTH HELPERS ====
+const getAuthToken = (): string | null => {
+  if (typeof window === "undefined") return null;
+  return Cookies.get("auth_token") || null;
+};
+
+const authFetch = (url: string, options: RequestInit = {}) => {
+  const token = getAuthToken();
+  const headers = new Headers(options.headers || {});
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  return fetch(url, {
+    credentials: "include",
+    ...options,
+    headers,
+  });
+};
 
 const TARGETS = [
   { key: "fl", title: "Flight List", endpoint: "/chart/fl" },
@@ -73,28 +91,51 @@ export default function FlStatsCard() {
       ? `http://${window.location.hostname}:8084`
       : "";
 
+  const fetchOne = async (url: string): Promise<StatsData | null> => {
+    const res = await authFetch(url);
+
+    if (res.status === 401) {
+      throw new Error("Unauthorized — silakan login ulang.");
+    }
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+
+    const json: StatsResponse = await res.json();
+    return json.stats ?? null;
+  };
+
   const fetchAllStats = async () => {
     try {
-      // Fetch 3 endpoint secara bersamaan
-      const results = await Promise.all(
+      // allSettled: kalau 1 endpoint gagal, yang lain tetap dipakai
+      const results = await Promise.allSettled(
         TARGETS.map(async (t) => {
-          const res = await fetch(`${baseUrl}${t.endpoint}`);
-          if (!res.ok) throw new Error(`HTTP ${res.status} on ${t.endpoint}`);
-          const json: StatsResponse = await res.json();
-          return { key: t.key, stats: json.stats ?? null };
+          const stats = await fetchOne(`${baseUrl}${t.endpoint}`);
+          return { key: t.key, stats };
         }),
       );
 
-      const newData: Record<string, StatsData | null> = {};
-      results.forEach((r) => {
-        newData[r.key] = r.stats;
+      const newData: Record<string, StatsData | null> = {
+        fl: null,
+        wf: null,
+        tc: null,
+      };
+      const errors: string[] = [];
+
+      results.forEach((r, idx) => {
+        const t = TARGETS[idx];
+        if (r.status === "fulfilled") {
+          newData[r.value.key] = r.value.stats;
+        } else {
+          errors.push(`${t.title}: ${r.reason?.message ?? "Gagal memuat"}`);
+        }
       });
 
       setData(newData);
-      setError(null);
-    } catch (err) {
+      setError(errors.length > 0 ? errors.join(" | ") : null);
+    } catch (err: any) {
       console.error("FlStatsCard fetch error:", err);
-      setError("Gagal memuat stats dari beberapa endpoint.");
+      setError(err?.message ?? "Gagal memuat stats dari beberapa endpoint.");
     } finally {
       setLoading(false);
     }
@@ -117,7 +158,7 @@ export default function FlStatsCard() {
     );
   }
 
-  if (error) {
+  if (error && !data.fl && !data.wf && !data.tc) {
     return (
       <div className="bg-white border border-red-200 rounded-xl px-4 py-6 shadow-sm">
         <div className="text-xs text-red-600 font-semibold">{error}</div>
@@ -127,6 +168,11 @@ export default function FlStatsCard() {
 
   return (
     <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      {error && (
+        <div className="border-b border-red-200 bg-red-50 px-4 py-2 text-[11px] text-red-700 font-semibold">
+          {error}
+        </div>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-100">
         {TARGETS.map(({ key, title }) => {
           const stats = data[key];
@@ -140,15 +186,6 @@ export default function FlStatsCard() {
             value: React.ReactNode;
             mono?: boolean;
           }[] = [
-            // {
-            //   label: "Last Uploaded At",
-            //   value: formatDate(stats?.last_uploaded_at),
-            //   mono: true,
-            // },
-            // {
-            //   label: "Last Uploaded By",
-            //   value: stats?.last_uploaded_by || "-",
-            // },
             {
               label: "Last File Name",
               value: stats?.last_file_name || "-",

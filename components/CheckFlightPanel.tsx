@@ -2,6 +2,7 @@
 "use client";
 
 import { useState } from "react";
+import Cookies from "js-cookie";
 
 type FlightRow = {
   al: string;
@@ -12,6 +13,23 @@ type FlightRow = {
   flno: string;
   status: string;
   delay: any;
+};
+
+// ==== AUTH HELPERS ====
+const getAuthToken = (): string | null => {
+  if (typeof window === "undefined") return null;
+  return Cookies.get("auth_token") || null;
+};
+
+const authFetch = (url: string, options: RequestInit = {}) => {
+  const token = getAuthToken();
+  const headers = new Headers(options.headers || {});
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  return fetch(url, {
+    credentials: "include",
+    ...options,
+    headers,
+  });
 };
 
 const COLUMNS: { header: string; key: keyof FlightRow }[] = [
@@ -98,8 +116,14 @@ export default function CheckFlightPanel() {
     return qs.toString();
   };
 
+  // ==== FETCH DENGAN TOKEN ====
   const fetchRows = async (qs: string) => {
-    const res = await fetch(`${baseUrl}/flightlist/check?${qs}`);
+    const res = await authFetch(`${baseUrl}/flightlist/check?${qs}`);
+
+    if (res.status === 401) {
+      throw new Error("Unauthorized — silakan login ulang.");
+    }
+
     const text = await res.text();
     let json: any = null;
     try {
@@ -192,10 +216,6 @@ export default function CheckFlightPanel() {
               onChange={(e) => update("date", e.target.value)}
               className="block w-full min-w-0 appearance-none box-border rounded-md border border-gray-300 bg-white px-3 py-2 text-xs outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
             />
-            {/* <p className="mt-1 text-[10px] text-gray-400">
-              Dikirim ke backend sebagai format{" "}
-              <span className="font-mono">DD-Mon-YY</span>
-            </p> */}
           </div>
 
           {/* DEP */}

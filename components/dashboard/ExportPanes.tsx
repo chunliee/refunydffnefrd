@@ -2,8 +2,23 @@
 "use client";
 
 import { useState } from "react";
+import Cookies from "js-cookie";
 
 type Row = Record<string, unknown>;
+
+// ==== AUTH HELPERS ====
+// ==== AUTH HELPERS ====
+const getAuthToken = (): string | null => {
+  if (typeof window === "undefined") return null;
+  return Cookies.get("auth_token") || null;
+};
+
+const authFetch = (url: string, options: RequestInit = {}) => {
+  const token = getAuthToken();
+  const headers = new Headers(options.headers || {});
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  return fetch(url, { ...options, headers, credentials: "include" });
+};
 
 // ==== KONFIGURASI KOLOM (sumber tunggal: CSV + tabel View) ====
 const EXPORT_COLUMNS: { header: string; key: string }[] = [
@@ -65,7 +80,7 @@ const downloadCsv = (rows: Row[]) => {
 export default function ExportPanel() {
   const [form, setForm] = useState({
     ids: "",
-    job_ids: "", // <-- BARU
+    job_ids: "",
     tickets: "",
     pnrs: "",
     from: "",
@@ -75,7 +90,7 @@ export default function ExportPanel() {
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<{
     ids: string[];
-    job_ids: string[]; // <-- BARU
+    job_ids: string[];
     tickets: string[];
     pnrs: string[];
   }>({ ids: [], job_ids: [], tickets: [], pnrs: [] });
@@ -87,9 +102,7 @@ export default function ExportPanel() {
   const [viewQuery, setViewQuery] = useState("");
 
   const baseUrl =
-    typeof window !== "undefined"
-      ? `http://${window.location.hostname}:8084`
-      : "";
+    process.env.NEXT_PUBLIC_API_URL || "http://192.168.197.254:8084";
 
   const parseLines = (raw: string): string[] => {
     const arr = raw
@@ -102,7 +115,7 @@ export default function ExportPanel() {
   const update = (k: keyof typeof form, v: string) => {
     setForm((f) => ({ ...f, [k]: v }));
     if (k === "ids") setPreview((p) => ({ ...p, ids: parseLines(v) }));
-    if (k === "job_ids") setPreview((p) => ({ ...p, job_ids: parseLines(v) })); // <-- BARU
+    if (k === "job_ids") setPreview((p) => ({ ...p, job_ids: parseLines(v) }));
     if (k === "tickets") setPreview((p) => ({ ...p, tickets: parseLines(v) }));
     if (k === "pnrs")
       setPreview((p) => ({
@@ -113,13 +126,13 @@ export default function ExportPanel() {
 
   const buildQuery = (): string => {
     const ids = parseLines(form.ids);
-    const jobIds = parseLines(form.job_ids); // <-- BARU
+    const jobIds = parseLines(form.job_ids);
     const tickets = parseLines(form.tickets);
     const pnrs = parseLines(form.pnrs).map((s) => s.toUpperCase());
 
     if (
       ids.length === 0 &&
-      jobIds.length === 0 && // <-- BARU
+      jobIds.length === 0 &&
       tickets.length === 0 &&
       pnrs.length === 0 &&
       !form.from &&
@@ -141,7 +154,6 @@ export default function ExportPanel() {
       );
     }
 
-    // <-- BARU: validasi job_id juga harus 24 hex
     const invalidJobIds = jobIds.filter((id) => !isHex24(id));
     if (invalidJobIds.length > 0) {
       throw new Error(
@@ -153,7 +165,7 @@ export default function ExportPanel() {
 
     if (
       ids.length > 1000 ||
-      jobIds.length > 1000 || // <-- BARU
+      jobIds.length > 1000 ||
       tickets.length > 1000 ||
       pnrs.length > 1000
     ) {
@@ -162,7 +174,7 @@ export default function ExportPanel() {
 
     const params = new URLSearchParams();
     if (ids.length) params.append("id", ids.join(","));
-    if (jobIds.length) params.append("job_id", jobIds.join(",")); // <-- BARU
+    if (jobIds.length) params.append("job_id", jobIds.join(","));
     if (tickets.length) params.append("ticket_no", tickets.join(","));
     if (pnrs.length) params.append("pnr_code", pnrs.join(","));
     if (form.from) params.append("start_date", form.from);
@@ -170,9 +182,14 @@ export default function ExportPanel() {
     return params.toString();
   };
 
+  // ==== FETCH DENGAN TOKEN ====
   const fetchRows = async (qs: string): Promise<Row[]> => {
     const url = `${baseUrl}/refunds/exportmanualfilter?${qs}`;
-    const res = await fetch(url, { method: "GET" });
+    const res = await authFetch(url, { method: "GET" });
+
+    if (res.status === 401) {
+      throw new Error("Unauthorized — silakan login ulang.");
+    }
 
     const text = await res.text();
     let json: any = null;
@@ -247,13 +264,13 @@ export default function ExportPanel() {
   const reset = () => {
     setForm({
       ids: "",
-      job_ids: "", // <-- BARU
+      job_ids: "",
       tickets: "",
       pnrs: "",
       from: "",
       to: "",
     });
-    setPreview({ ids: [], job_ids: [], tickets: [], pnrs: [] }); // <-- BARU
+    setPreview({ ids: [], job_ids: [], tickets: [], pnrs: [] });
     setError(null);
     setViewRows([]);
     setViewQuery("");
@@ -288,7 +305,7 @@ export default function ExportPanel() {
             />
           </div>
 
-          {/* JOB ID — BARU */}
+          {/* JOB ID */}
           <div>
             <div className="mb-1 flex items-center justify-between">
               <label className="block text-xs font-medium text-gray-600">
@@ -304,7 +321,6 @@ export default function ExportPanel() {
               rows={3}
               value={form.job_ids}
               onChange={(e) => update("job_ids", e.target.value)}
-              // placeholder="1 ObjectID per baris (24 hex)"
               className="w-full rounded-md border border-gray-300 px-3 py-2 font-mono text-xs outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
             />
           </div>
@@ -409,7 +425,7 @@ export default function ExportPanel() {
         </form>
       </aside>
 
-      {/* MODAL VIEW — tidak berubah */}
+      {/* MODAL VIEW */}
       {viewOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"

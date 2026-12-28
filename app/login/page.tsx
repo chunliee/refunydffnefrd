@@ -3,7 +3,8 @@
 import React, { useState } from "react";
 import Cookies from "js-cookie";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8084";
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://192.168.197.254:8084";
 
 interface LoginUserData {
   id: string;
