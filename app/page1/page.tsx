@@ -31,6 +31,28 @@ interface JobItem {
   status: string;
 }
 
+// ==== AUTH HELPERS (module scope) ====
+const getAuthToken = (): string | null => {
+  if (typeof window === "undefined") return null;
+  return (
+    Cookies.get("auth_token") ||
+    Cookies.get("token") ||
+    Cookies.get("access_token") ||
+    null
+  );
+};
+
+const authFetch = (url: string, options: RequestInit = {}) => {
+  const token = getAuthToken();
+  const headers = new Headers(options.headers || {});
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  return fetch(url, {
+    credentials: "include",
+    ...options,
+    headers,
+  });
+};
+
 export default function JobListPage() {
   const [jobs, setJobs] = useState<JobItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -62,6 +84,7 @@ export default function JobListPage() {
     type: "VCR" | "PNR" | "Manual";
     job: JobItem;
   } | null>(null);
+
   const statusColors: Record<string, string> = {
     PENDING: "bg-amber-100 text-amber-800",
     PROCESSING: "bg-yellow-400 text-blue-800",
@@ -74,23 +97,15 @@ export default function JobListPage() {
     UNKNOWN: "bg-gray-100 text-gray-800",
     DELETED: "bg-red-700 text-white",
   };
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const detailFileInputRef = useRef<HTMLInputElement>(null);
-  // Ambil token dari cookie (misal: "token" atau "access_token")
-  const getAuthToken = (): string | null => {
-    // Cek beberapa kemungkinan nama cookie
-    return (
-      Cookies.get("token") ||
-      Cookies.get("access_token") ||
-      Cookies.get("auth_token") ||
-      null
-    );
-  };
 
   const baseUrl =
     typeof window !== "undefined"
       ? `http://${window.location.hostname}:8084`
       : "";
+
   const [userRole, setUserRole] = useState<string>("");
   const [agentName, setAgentName] = useState<string>("");
   const [userId, setUserId] = useState<string>("");
@@ -100,7 +115,7 @@ export default function JobListPage() {
     if (auth) {
       try {
         const parsed = JSON.parse(auth);
-        setUserRole(parsed.role);
+        setUserRole(parsed.role || "");
         setAgentName(parsed.agent_name || "");
         setUserId(String(parsed.id || ""));
       } catch (err) {
@@ -109,11 +124,15 @@ export default function JobListPage() {
     }
   }, []);
 
-  const isAdmin = userRole === "ADMIN" || userRole === "SUPER ADMIN";
+  const isAdmin =
+    userRole.toUpperCase() === "ADMIN" ||
+    userRole.toUpperCase() === "SUPER ADMIN";
 
   /**
    * Admin: bisa akses semua job.
-   * Staff: hanya job miliknya sendiri (uploaded_by === agent_name).
+   * Staff: hanya job miliknya sendiri.
+   * Backend filter pakai user_id dari JWT, jadi frontend cukup cek
+   * uploaded_by === agentName (asumsi uploaded_by di DB = agent_name).
    */
   const canManageJob = (job: JobItem): boolean => {
     if (isAdmin) return true;
@@ -129,17 +148,14 @@ export default function JobListPage() {
     if (search) params.append("search", search);
     if (jobIdFilter) params.append("_id", jobIdFilter);
     if (refundType) params.append("refund_type", refundType);
-    if (uploadedBy) params.append("uploaded_by", uploadedBy);
     if (fileName) params.append("file_name", fileName);
 
-    const url = `${baseUrl}/jobs?${params.toString()}`;
-    const token = getAuthToken();
+    // uploaded_by hanya dikirim kalau admin (backend abaikan untuk staff)
+    if (isAdmin && uploadedBy) params.append("uploaded_by", uploadedBy);
 
-    fetch(url, {
-      headers: {
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-    })
+    const url = `${baseUrl}/jobs?${params.toString()}`;
+
+    authFetch(url)
       .then((res) => {
         if (res.status === 401)
           throw new Error("Unauthorized — silakan login ulang");
@@ -149,9 +165,7 @@ export default function JobListPage() {
       .then((json) => {
         const data = json.data || [];
         setJobs(Array.isArray(data) ? data : []);
-        if (json.meta && json.meta.total_pages) {
-          setTotalPages(json.meta.total_pages);
-        }
+        setTotalPages(json.meta?.total_pages ?? 1);
         setLoading(false);
       })
       .catch((err) => {
@@ -165,7 +179,16 @@ export default function JobListPage() {
     fetchJobs();
     const interval = setInterval(fetchJobs, 10000);
     return () => clearInterval(interval);
-  }, [page, limit, search, jobIdFilter, refundType, uploadedBy, fileName]);
+  }, [
+    page,
+    limit,
+    search,
+    jobIdFilter,
+    refundType,
+    uploadedBy,
+    fileName,
+    isAdmin,
+  ]);
 
   const handleResetFilters = () => {
     setSearch("");
@@ -189,14 +212,13 @@ export default function JobListPage() {
   // Download & Upload helpers
   const downloadVcrhPrint = async (jobId: string | number) => {
     try {
-      const token = getAuthToken();
-      const response = await fetch(`${baseUrl}/jobs/${jobId}/vcrhprint`, {
+      const response = await authFetch(`${baseUrl}/jobs/${jobId}/vcrhprint`, {
         method: "GET",
-        headers: {
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
       });
+      if (response.status === 401)
+        throw new Error("Unauthorized — silakan login ulang");
       if (!response.ok) throw new Error("Gagal mengunduh file VCRH Print");
+
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -242,7 +264,6 @@ export default function JobListPage() {
       const response = await authFetch(`${baseUrl}/jobs/${jobId}/vcrhupload`, {
         method: "POST",
         body: formData,
-        // ⚠️ JANGAN set Content-Type — browser auto set multipart/form-data + boundary
       });
       if (response.status === 401)
         throw new Error("Unauthorized — silakan login ulang");
@@ -274,6 +295,7 @@ export default function JobListPage() {
       alert(`Error: ${error.message}`);
     }
   };
+
   const uploadManualFile = async (jobId: string | number, file: File) => {
     try {
       const formData = new FormData();
@@ -326,6 +348,7 @@ export default function JobListPage() {
       setDeleting(false);
     }
   };
+
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDragging(false);
@@ -336,16 +359,7 @@ export default function JobListPage() {
       ]);
     }
   };
-  const authFetch = (url: string, options: RequestInit = {}) => {
-    const token =
-      Cookies.get("token") ||
-      Cookies.get("access_token") ||
-      Cookies.get("auth_token") ||
-      (typeof window !== "undefined" ? localStorage.getItem("token") : null);
-    const headers = new Headers(options.headers || {});
-    if (token) headers.set("Authorization", `Bearer ${token}`);
-    return fetch(url, { ...options, headers });
-  };
+
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
       setSelectedFiles((prev) => [...prev, ...Array.from(e.target.files)]);
@@ -362,17 +376,13 @@ export default function JobListPage() {
 
     const formData = new FormData();
 
-    // 1. Multi-file upload pakai key "files"
     selectedFiles.forEach((file) => formData.append("files", file));
-
-    // 2. uploaded_by pakai agent_name, staff_name pakai id
     formData.append("uploaded_by", agentName || "Admin/System");
     formData.append("staff_name", userId || "Admin/System");
 
     authFetch(`${baseUrl}/upload/refund/csv`, {
       method: "POST",
       body: formData,
-      // ⚠️ JANGAN set Content-Type manual
     })
       .then((res) => {
         if (res.status === 401)
@@ -479,9 +489,30 @@ export default function JobListPage() {
         </button>
       </div>
 
-      {/* FILTER BARIS ATAS (MEMUAT SEMUA PARAMETER BACKEND) */}
+      {/* FILTER BARIS ATAS */}
       <div className="mb-6 bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+        <div
+          className={`grid grid-cols-1 gap-3 ${
+            isAdmin ? "md:grid-cols-5" : "md:grid-cols-4"
+          }`}
+        >
+          {/* 1. Global Search */}
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+              Search
+            </label>
+            <input
+              type="text"
+              // placeholder="file / type / id..."
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+
           {/* 2. Job ID */}
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">
@@ -489,7 +520,6 @@ export default function JobListPage() {
             </label>
             <input
               type="text"
-              placeholder=""
               value={jobIdFilter}
               onChange={(e) => {
                 setJobIdFilter(e.target.value);
@@ -518,22 +548,23 @@ export default function JobListPage() {
             </select>
           </div>
 
-          {/* 4. Uploaded By */}
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-              Uploaded By
-            </label>
-            <input
-              type="text"
-              placeholder=""
-              value={uploadedBy}
-              onChange={(e) => {
-                setUploadedBy(e.target.value);
-                setPage(1);
-              }}
-              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
+          {/* 4. Uploaded By — hanya untuk admin */}
+          {isAdmin && (
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Uploaded By
+              </label>
+              <input
+                type="text"
+                value={uploadedBy}
+                onChange={(e) => {
+                  setUploadedBy(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+          )}
 
           {/* 5. File Name */}
           <div>
@@ -542,7 +573,6 @@ export default function JobListPage() {
             </label>
             <input
               type="text"
-              placeholder=""
               value={fileName}
               onChange={(e) => {
                 setFileName(e.target.value);
@@ -591,7 +621,7 @@ export default function JobListPage() {
               {!Array.isArray(jobs) || jobs.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={12}
+                    colSpan={13}
                     className="px-4 py-12 text-center text-slate-400 font-medium"
                   >
                     No Job Found
@@ -971,7 +1001,6 @@ export default function JobListPage() {
             </div>
 
             <div className="p-6 space-y-4">
-              {/* Warning Icon */}
               <div className="flex items-center justify-center">
                 <div className="w-12 h-12 rounded-full bg-red-50 flex items-center justify-center">
                   <svg
@@ -999,7 +1028,6 @@ export default function JobListPage() {
                 </p>
               </div>
 
-              {/* Detail Job */}
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5 text-xs">
                 <div className="flex justify-between gap-2">
                   <span className="text-slate-500">Job ID</span>
