@@ -2,6 +2,7 @@
 
 import React, { useState, useRef } from "react";
 import Link from "next/link";
+import Cookies from "js-cookie";
 
 interface UploadCardProps {
   title: string;
@@ -52,6 +53,11 @@ const UPLOAD_CONFIGS = [
   },
 ];
 
+const getAuthToken = (): string | null => {
+  if (typeof window === "undefined") return null;
+  return Cookies.get("auth_token") || null;
+};
+
 function CardUploadItem({
   title,
   // description,
@@ -98,6 +104,13 @@ function CardUploadItem({
   const handleUpload = () => {
     if (!selectedFile) return;
 
+    const token = getAuthToken();
+
+    if (!token) {
+      alert("Session expired. Silakan login ulang.");
+      return;
+    }
+
     setUploading(true);
     setProgress(0);
 
@@ -105,8 +118,13 @@ function CardUploadItem({
     formData.append("file", selectedFile);
 
     const xhr = new XMLHttpRequest();
+
     xhr.open("POST", `${baseUrl}${endpoint}`, true);
 
+    // Authentication
+    xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+
+    // Progress upload
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) {
         const percent = Math.round((e.loaded / e.total) * 100);
@@ -116,10 +134,17 @@ function CardUploadItem({
 
     xhr.onload = () => {
       setUploading(false);
+
       if (xhr.status >= 200 && xhr.status < 300) {
         alert(`Successfully uploaded ${selectedFile.name}`);
         setSelectedFile(null);
         setProgress(0);
+
+        if (fileInputRef.current) {
+          fileInputRef.current.value = "";
+        }
+      } else if (xhr.status === 401) {
+        alert("Unauthorized — silakan login ulang.");
       } else {
         alert(`Gagal upload: ${xhr.responseText || "Server Error"}`);
       }

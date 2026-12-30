@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import Cookies from "js-cookie";
 
 const API_BASE_URL =
@@ -35,6 +35,12 @@ export default function UsersPage() {
   const [users, setUsers] = useState<UserData[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  // ===== FILTER STATE =====
+  const [filterId, setFilterId] = useState("");
+  const [filterRole, setFilterRole] = useState("");
+  const [filterAgent, setFilterAgent] = useState("");
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Add modal
   const [showAddModal, setShowAddModal] = useState(false);
@@ -73,35 +79,71 @@ export default function UsersPage() {
     };
   };
 
-  const fetchUsers = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/auth/users`, {
-        method: "GET",
-        headers: authHeaders(),
-        credentials: "include",
-      });
+  // ===== FETCH USERS (dengan filter) =====
+  const fetchUsers = useCallback(
+    async (opts?: { id?: string; role?: string; agent?: string }) => {
+      setLoading(true);
+      setError("");
+      try {
+        const params = new URLSearchParams();
+        const idVal = (opts?.id ?? filterId).trim();
+        const roleVal = (opts?.role ?? filterRole).trim();
+        const agentVal = (opts?.agent ?? filterAgent).trim();
 
-      const data: UsersResponse = await res.json().catch(() => ({}));
+        if (idVal) params.set("user_id", idVal);
+        if (roleVal) params.set("role", roleVal);
+        if (agentVal) params.set("agent_name", agentVal);
 
-      if (!res.ok || !data.success) {
-        setError(data.message || "Gagal memuat daftar user.");
+        const qs = params.toString();
+        const url = `${API_BASE_URL}/api/auth/users${qs ? `?${qs}` : ""}`;
+
+        const res = await fetch(url, {
+          method: "GET",
+          headers: authHeaders(),
+          credentials: "include",
+        });
+
+        const data: UsersResponse = await res.json().catch(() => ({}));
+
+        if (!res.ok || !data.success) {
+          setError(data.message || "Gagal memuat daftar user.");
+          setUsers([]);
+        } else {
+          setUsers(data.data || []);
+        }
+      } catch {
+        setError("Gagal terhubung ke server.");
         setUsers([]);
-      } else {
-        setUsers(data.data || []);
+      } finally {
+        setLoading(false);
       }
-    } catch {
-      setError("Gagal terhubung ke server.");
-      setUsers([]);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    [filterId, filterRole, filterAgent],
+  );
 
+  // Initial load
   useEffect(() => {
     fetchUsers();
-  }, [fetchUsers]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Debounced fetch saat filter ID/Agent berubah (ketikan)
+  useEffect(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      fetchUsers();
+    }, 400);
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterId, filterAgent]);
+
+  // Fetch langsung saat role berubah (select)
+  useEffect(() => {
+    fetchUsers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterRole]);
 
   // ===== ADD =====
   const openAddModal = () => {
@@ -187,7 +229,6 @@ export default function UsersPage() {
     if (!editTarget) return;
     setEditError("");
 
-    // PATCH — only send changed/meaningful fields
     const payload: Record<string, unknown> = {};
     if (editForm.name.trim()) payload.name = editForm.name.trim();
     if (editForm.agent_name.trim())
@@ -281,6 +322,16 @@ export default function UsersPage() {
     });
   };
 
+  const resetFilters = () => {
+    setFilterId("");
+    setFilterRole("");
+    setFilterAgent("");
+    // fetch akan otomatis ter-trigger oleh useEffect
+  };
+
+  const hasActiveFilter =
+    filterId.trim() !== "" || filterRole !== "" || filterAgent.trim() !== "";
+
   return (
     <div className="min-h-screen bg-slate-50 font-poppins px-6 py-8">
       <div className="max-w-6xl mx-auto">
@@ -290,9 +341,6 @@ export default function UsersPage() {
             <h1 className="text-2xl font-black uppercase tracking-wide text-slate-800">
               User Management
             </h1>
-            {/* <p className="text-xs font-bold text-slate-400 mt-1">
-              Refund Value Validator — Daftar & Tambah User
-            </p> */}
           </div>
           <button
             onClick={openAddModal}
@@ -300,6 +348,74 @@ export default function UsersPage() {
           >
             + Add User
           </button>
+        </div>
+
+        {/* ===== FILTER BAR ===== */}
+        <div className="mb-4 bg-white border-2 border-orange-200 rounded-xl p-4 shadow-sm">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+            {/* Search ID */}
+            <div>
+              <label className="text-[11px] font-black uppercase tracking-wider text-slate-500">
+                Search ID
+              </label>
+              <input
+                type="text"
+                value={filterId}
+                onChange={(e) => setFilterId(e.target.value)}
+                className="mt-1.5 block w-full rounded-xl px-4 py-2.5 font-bold text-sm text-slate-800 outline-none border-2 border-slate-200 bg-slate-50 focus:bg-white focus:border-orange-300 transition-all"
+              />
+            </div>
+
+            {/* Role */}
+            <div>
+              <label className="text-[11px] font-black uppercase tracking-wider text-slate-500">
+                Role
+              </label>
+              <select
+                value={filterRole}
+                onChange={(e) => setFilterRole(e.target.value)}
+                className="mt-1.5 block w-full rounded-xl px-4 py-2.5 font-bold text-sm text-slate-800 outline-none border-2 border-slate-200 bg-slate-50 focus:bg-white focus:border-orange-300 transition-all cursor-pointer"
+              >
+                <option value="">All Roles</option>
+                {ROLES.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Agent Name */}
+            <div>
+              <label className="text-[11px] font-black uppercase tracking-wider text-slate-500">
+                Agent Name
+              </label>
+              <input
+                type="text"
+                value={filterAgent}
+                onChange={(e) => setFilterAgent(e.target.value)}
+                className="mt-1.5 block w-full rounded-xl px-4 py-2.5 font-bold text-sm text-slate-800 outline-none border-2 border-slate-200 bg-slate-50 focus:bg-white focus:border-orange-300 transition-all"
+              />
+            </div>
+
+            {/* Reset */}
+            <div className="flex items-end">
+              <button
+                type="button"
+                onClick={resetFilters}
+                disabled={!hasActiveFilter}
+                className="w-full rounded-xl border-2 border-slate-200 py-2.5 text-xs font-black uppercase tracking-wide text-slate-500 hover:bg-slate-100 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Reset Filter
+              </button>
+            </div>
+          </div>
+
+          {hasActiveFilter && (
+            <p className="mt-2 text-[11px] font-bold text-slate-400">
+              Filter aktif — menampilkan {users.length} user
+            </p>
+          )}
         </div>
 
         {error && (
@@ -319,7 +435,7 @@ export default function UsersPage() {
                   <th className="px-4 py-3">Agent</th>
                   <th className="px-4 py-3">Role</th>
                   <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Dibuat</th>
+                  <th className="px-4 py-3">Create at</th>
                   <th className="px-4 py-3 text-right">Action</th>
                 </tr>
               </thead>
@@ -339,7 +455,9 @@ export default function UsersPage() {
                       colSpan={7}
                       className="px-4 py-10 text-center text-slate-400 font-bold"
                     >
-                      Belum ada user.
+                      {hasActiveFilter
+                        ? "Tidak ada user yang cocok dengan filter."
+                        : "Belum ada user."}
                     </td>
                   </tr>
                 ) : (
@@ -444,14 +562,13 @@ export default function UsersPage() {
                   User ID
                 </label>
                 <input
-                  type="text"
+                  type="number"
                   required
                   value={addForm.id}
                   onChange={(e) => {
                     setAddForm({ ...addForm, id: e.target.value });
                     setAddError("");
                   }}
-                  // placeholder="contoh: SUP"
                   className="mt-1.5 block w-full rounded-xl px-4 py-3 font-bold text-sm text-slate-800 outline-none border-2 border-slate-200 bg-slate-50 focus:bg-white transition-all"
                 />
               </div>
@@ -468,7 +585,6 @@ export default function UsersPage() {
                     setAddForm({ ...addForm, name: e.target.value });
                     setAddError("");
                   }}
-                  // placeholder="Budi Santoso"
                   className="mt-1.5 block w-full rounded-xl px-4 py-3 font-bold text-sm text-slate-800 outline-none border-2 border-slate-200 bg-slate-50 focus:bg-white transition-all"
                 />
               </div>
@@ -484,7 +600,6 @@ export default function UsersPage() {
                     setAddForm({ ...addForm, agent_name: e.target.value });
                     setAddError("");
                   }}
-                  // placeholder="JKTKNTL"
                   className="mt-1.5 block w-full rounded-xl px-4 py-3 font-bold text-sm text-slate-800 outline-none border-2 border-slate-200 bg-slate-50 focus:bg-white transition-all"
                 />
               </div>
@@ -501,7 +616,6 @@ export default function UsersPage() {
                     setAddForm({ ...addForm, password: e.target.value });
                     setAddError("");
                   }}
-                  // placeholder="Minimal 8 karakter"
                   className="mt-1.5 block w-full rounded-xl px-4 py-3 font-bold text-sm text-slate-800 outline-none border-2 border-slate-200 bg-slate-50 focus:bg-white transition-all"
                 />
               </div>
@@ -594,7 +708,6 @@ export default function UsersPage() {
                     setEditForm({ ...editForm, name: e.target.value });
                     setEditError("");
                   }}
-                  // placeholder="Budi Santoso"
                   className="mt-1.5 block w-full rounded-xl px-4 py-3 font-bold text-sm text-slate-800 outline-none border-2 border-slate-200 bg-slate-50 focus:bg-white transition-all"
                 />
               </div>
@@ -610,7 +723,6 @@ export default function UsersPage() {
                     setEditForm({ ...editForm, agent_name: e.target.value });
                     setEditError("");
                   }}
-                  // placeholder="JKTKNTL"
                   className="mt-1.5 block w-full rounded-xl px-4 py-3 font-bold text-sm text-slate-800 outline-none border-2 border-slate-200 bg-slate-50 focus:bg-white transition-all"
                 />
               </div>
@@ -647,7 +759,6 @@ export default function UsersPage() {
                     setEditForm({ ...editForm, password: e.target.value });
                     setEditError("");
                   }}
-                  placeholder=""
                   className="mt-1.5 block w-full rounded-xl px-4 py-3 font-bold text-sm text-slate-800 outline-none border-2 border-slate-200 bg-slate-50 focus:bg-white transition-all"
                 />
               </div>
@@ -755,13 +866,6 @@ export default function UsersPage() {
                 </svg>
               </div>
             </div>
-
-            {/* <p className="text-center text-sm font-semibold text-slate-800">
-              Yakin mau hapus user ini?
-            </p>
-            <p className="text-center text-xs text-slate-400 mt-1">
-              Tindakan ini tidak bisa dibatalkan.
-            </p> */}
 
             <div className="mt-4 rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-xs">
               <div className="flex justify-between gap-2">
