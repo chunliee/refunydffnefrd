@@ -243,11 +243,6 @@ export default function FlStatsCard() {
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  {availableYears.length > 0 && (
-                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 whitespace-nowrap">
-                      {availableYears.join(", ")}
-                    </span>
-                  )}
                   <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 whitespace-nowrap">
                     {formatNumber(stats?.total_data)} ROWS
                   </span>
